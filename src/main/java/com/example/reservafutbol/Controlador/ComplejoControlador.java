@@ -58,10 +58,8 @@ public class ComplejoControlador {
         log.info("GET /api/complejos/{} - Obteniendo complejo por ID.", id);
         return complejoServicio.buscarComplejoPorId(id)
                 .map(complejo -> {
+                    // El constructor de ComplejoResponseDTO ahora se encarga de la lógica de las fotos
                     ComplejoResponseDTO dto = new ComplejoResponseDTO(complejo);
-                    if (complejo.getFotoUrlsPorResolucion() != null) {
-                        dto.setPortadaUrl(complejo.getFotoUrlsPorResolucion().get("original"));
-                    }
                     return ResponseEntity.ok(dto);
                 })
                 .orElse(ResponseEntity.notFound().build());
