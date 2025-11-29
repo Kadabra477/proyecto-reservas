@@ -1,7 +1,7 @@
 # -------------------------------------------------------------
-# Etapa 1: Builder (Maven + JDK 17)
+# Etapa 1: Builder (Maven + Temurin JDK 17)
 # -------------------------------------------------------------
-FROM maven:3-openjdk-17 AS builder
+FROM maven:3-eclipse-temurin-17 AS builder
 
 WORKDIR /app
 
@@ -13,13 +13,11 @@ RUN mvn -q clean package -DskipTests
 
 
 # -------------------------------------------------------------
-# Etapa 2: Runtime (OpenJDK 17 JDK)
+# Etapa 2: Runtime (Temurin JRE 17)
 # -------------------------------------------------------------
-FROM openjdk:17-jdk
+FROM eclipse-temurin:17-jre
 
 WORKDIR /app
 COPY --from=builder /app/target/*.jar app.jar
-
-# EXPOSE 8080   # si querés agregarlo
 
 ENTRYPOINT ["java", "-jar", "app.jar"]
