@@ -1,45 +1,35 @@
-# ----------------------------------------------------------------------
-# ETAPA DE CONSTRUCCIÓN (BUILD STAGE)
-# Usaremos la versión más reciente de Maven 3 con OpenJDK 17 (slim para ahorrar espacio).
-# Esto asegura que compilamos con la misma versión que usaremos para correr.
-# ----------------------------------------------------------------------
-FROM maven:3-openjdk-17 AS build
+# -------------------------------------------------------------
+# Etapa 1: Builder (Maven + JDK 17)
+# -------------------------------------------------------------
+FROM maven:3-openjdk-17 AS builder
 
-# Establecer el directorio de trabajo dentro del contenedor
+# Crear directorio de trabajo
 WORKDIR /app
 
-# Copiar el archivo de proyecto (pom.xml) y las propiedades si existen
-# Esto es para aprovechar el cache de dependencias
+# Copiar pom.xml y descargar dependencias
 COPY pom.xml .
-# Opcional: Si tienes un archivo properties.
-# COPY .mvn .mvn
+RUN mvn -q dependency:go-offline
 
-# Descargar las dependencias para que solo se recompilen si el pom.xml cambia
-RUN mvn dependency:go-offline -B
+# Copiar el código fuente completo
+COPY src ./src
 
-# Copiar el código fuente
-COPY src src
+# Compilar y empaquetar el proyecto (salida: .jar)
+RUN mvn -q clean package -DskipTests
 
-# Empaquetar la aplicación
-# La opción -DskipTests es común en la etapa de Docker para correr los tests en otro lugar
-RUN mvn package -DskipTests
 
-# ----------------------------------------------------------------------
-# ETAPA DE EJECUCIÓN (RUNTIME STAGE)
-# Usaremos solo el JRE de OpenJDK 17 (slim para reducir el tamaño final)
-# ----------------------------------------------------------------------
-FROM openjdk:17-jdk-slim
+# -------------------------------------------------------------
+# Etapa 2: Runtime (OpenJDK 17 slim)
+# -------------------------------------------------------------
+FROM openjdk:17-slim
 
-# Establecer el directorio de trabajo
+# Crear directorio de trabajo en el contenedor final
 WORKDIR /app
 
-# Exponer el puerto por defecto de tu aplicación (ejemplo: Spring Boot)
-# Reemplaza 8080 con el puerto real si es diferente.
-EXPOSE 8080
+# Copiar el JAR generado desde la etapa builder
+COPY --from=builder /app/target/*.jar app.jar
 
-# Copiar el JAR construido desde la etapa de 'build'
-COPY --from=build /app/target/proyecto-reservas-*.jar app.jar
+# Exponer el puerto si tu app usa alguno (opcional)
+# EXPOSE 8080
 
-# Comando para ejecutar la aplicación
-# El nombre del JAR debe coincidir con el generado por Maven (revisa tu pom.xml si es diferente)
+# Comando de ejecución
 ENTRYPOINT ["java", "-jar", "app.jar"]
