@@ -1,40 +1,45 @@
 # ----------------------------------------------------------------------
-# Stage 1: Build (Usando JDK 17 para la consistencia)
-# La imagen 'maven' ya incluye un JDK. Usaremos la versión 3.8.7 con OpenJDK 17 slim.
+# ETAPA DE CONSTRUCCIÓN (BUILD STAGE)
+# Usaremos la versión más reciente de Maven 3 con OpenJDK 17 (slim para ahorrar espacio).
 # Esto asegura que compilamos con la misma versión que usaremos para correr.
 # ----------------------------------------------------------------------
-FROM maven:3.8.7-openjdk-17-slim AS build
+FROM maven:3-openjdk-17 AS build
 
 # Establecer el directorio de trabajo dentro del contenedor
 WORKDIR /app
 
-# Copiar el archivo de configuración de Maven
+# Copiar el archivo de proyecto (pom.xml) y las propiedades si existen
+# Esto es para aprovechar el cache de dependencias
 COPY pom.xml .
+# Opcional: Si tienes un archivo properties.
+# COPY .mvn .mvn
+
+# Descargar las dependencias para que solo se recompilen si el pom.xml cambia
+RUN mvn dependency:go-offline -B
 
 # Copiar el código fuente
-COPY src ./src
+COPY src src
 
-# Empaquetar la aplicación Spring Boot en un JAR.
-# Usamos -U para forzar la actualización de dependencias, lo cual ayuda con errores de caché.
-# Usamos -DskipTests para acelerar la construcción si no es necesario correr los tests
-RUN mvn clean package -DskipTests -U
+# Empaquetar la aplicación
+# La opción -DskipTests es común en la etapa de Docker para correr los tests en otro lugar
+RUN mvn package -DskipTests
 
 # ----------------------------------------------------------------------
-# Stage 2: Run (Ejecución de la aplicación)
-# Usamos la imagen 'openjdk:17-jdk-slim-buster' que es una etiqueta válida y estable.
-# Esto soluciona el error "openjdk:17-jdk-slim: not found".
+# ETAPA DE EJECUCIÓN (RUNTIME STAGE)
+# Usaremos solo el JRE de OpenJDK 17 (slim para reducir el tamaño final)
 # ----------------------------------------------------------------------
-FROM openjdk:17-jdk-slim-buster
-# Nota: La etiqueta '17-jdk-slim-buster' es una variante oficial y estable de la imagen slim.
+FROM openjdk:17-jdk-slim
 
 # Establecer el directorio de trabajo
 WORKDIR /app
 
-# Copiar el JAR compilado desde la etapa 'build'
-COPY --from=build /app/target/ProyectoFutbol-0.0.1-SNAPSHOT.jar app.jar
-
-# Exponer el puerto por defecto de Spring Boot
+# Exponer el puerto por defecto de tu aplicación (ejemplo: Spring Boot)
+# Reemplaza 8080 con el puerto real si es diferente.
 EXPOSE 8080
 
-# Definir el comando para ejecutar la aplicación JAR
+# Copiar el JAR construido desde la etapa de 'build'
+COPY --from=build /app/target/proyecto-reservas-*.jar app.jar
+
+# Comando para ejecutar la aplicación
+# El nombre del JAR debe coincidir con el generado por Maven (revisa tu pom.xml si es diferente)
 ENTRYPOINT ["java", "-jar", "app.jar"]
