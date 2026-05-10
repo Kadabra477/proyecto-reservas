@@ -46,5 +46,5 @@ Una solución Full-Stack moderna para la gestión eficiente de turnos y predios 
 4. Ejecutar `npm start`.
 
 ## 🌐 Enlaces de Interés
-- **App en Vivo (Frontend):** [Tus-link-de-Vercel-aqui]
-- **API (Backend):** [Tu-link-de-Render-aqui]
+- **App en Vivo (Frontend):** [https://proyecto-reservas-frontend.vercel.app/]
+- **API (Backend):** [https://proyecto-reservas-jsw5.onrender.com]
