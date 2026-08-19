@@ -4,10 +4,6 @@ Una solución Full-Stack para la gestión eficiente de turnos y predios deportiv
 
 El sistema permite gestionar complejos deportivos, canchas, usuarios y reservas, ofreciendo una plataforma para consultar disponibilidad y realizar reservas de espacios deportivos.
 
-> **Nota:** La aplicación actualmente utiliza **PostgreSQL** como base de datos relacional mediante Spring Data JPA/Hibernate. Para esta etapa del Proyecto Final Integrador se realiza el **modelado conceptual utilizando MongoDB**, aplicando un enfoque NoSQL orientado a documentos.
-
----
-
 # 📌 1. Definición del Dominio del Problema
 
 ## Descripción del proyecto
@@ -658,19 +654,3 @@ npm start
 * **API Backend:** https://proyecto-reservas-jsw5.onrender.com
 
 ---
-
-# 📁 11. Repositorio
-
-Este repositorio corresponde al proyecto completo y será utilizado como espacio de trabajo y portafolio durante el desarrollo del Proyecto Final Integrador.
-
-**Regla de la cátedra: 1 Proyecto = 1 Repositorio.**
-
-El repositorio deberá mantenerse **público** para permitir la evaluación del proyecto.
-
----
-
-# 👨‍💻 Proyecto Final Integrador
-
-**Sistema de Reservas de Complejos Deportivos**
-
-Proyecto académico orientado al desarrollo de una solución Full-Stack y al análisis de una alternativa de persistencia utilizando MongoDB.
