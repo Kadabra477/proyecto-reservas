@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dondejuego_db
+    restart: always
+    environment:
+      POSTGRES_DB: ${DB_NAME:-dondejuego_prod}
+      POSTGRES_USER: ${DB_USERNAME:-dondejuego_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatorio}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-dondejuego_user} -d ${DB_NAME:-dondejuego_prod}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dondejuego_backend
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-dondejuego_prod}
+      DB_USERNAME: ${DB_USERNAME:-dondejuego_user}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatorio}
+      DB_DRIVER: org.postgresql.Driver
+      DB_DIALECT: org.hibernate.dialect.PostgreSQLDialect
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET es obligatorio}
+      MERCADO_PAGO_ACCESS_TOKEN: ${MERCADO_PAGO_ACCESS_TOKEN:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dummy-google-client-id}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dummy-google-client-secret}
+      BACKEND_URL: ${BACKEND_URL:-https://dondejuego.ar}
+      FRONTEND_URL: ${FRONTEND_URL:-https://dondejuego.ar}
+      SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
+      SENDGRID_FROM_EMAIL: ${SENDGRID_FROM_EMAIL:-notificaciones@dondejuego.ar}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@dondejuego.ar}
+      AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-dondejuego-imagenes}
+      AWS_REGION_STATIC: ${AWS_REGION_STATIC:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-dummy-key}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-dummy-secret}
+      ALLOW_DB_RESET: "false"
+      APP_SEED_DEMO_DATA: ${APP_SEED_DEMO_DATA:-false}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - backend_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dondejuego_frontend
+    restart: always
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3080:80"
+
+volumes:
+  postgres_data:
+  backend_uploads:

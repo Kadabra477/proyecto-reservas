@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-
 @Service
 public class UsuarioServicio implements UserDetailsService {
 
@@ -75,7 +74,7 @@ public class UsuarioServicio implements UserDetailsService {
 
     @Transactional
     public User registerNewUser(User user) {
-        user.setEnabled(false);
+        user.setEnabled(true);
         user.setVerificationToken(null);
 
         if (user.getCompletoPerfil() == null) {
@@ -89,13 +88,11 @@ public class UsuarioServicio implements UserDetailsService {
         user.setRoles(roles);
 
         User savedUser = usuarioRepositorio.save(user);
-        log.info("Usuario '{}' registrado y guardado (PENDIENTE DE ACTIVACIÓN ADMIN).", savedUser.getUsername());
+        log.info("Usuario '{}' registrado y activado automáticamente.", savedUser.getUsername());
 
         return savedUser;
     }
 
-    // NUEVO MÉTODO: Registra un usuario de OAuth2 con las propiedades de Google.
-    // Este método es invocado desde SecurityConfig.
     @Transactional
     public User registerOAuth2User(User user) {
         user.setEnabled(true);
@@ -134,6 +131,21 @@ public class UsuarioServicio implements UserDetailsService {
     }
 
     @Transactional
+    public boolean toggleUserStatus(Long userId) {
+        log.info("Toggle de estado para usuario ID: {}", userId);
+        Optional<User> userOptional = usuarioRepositorio.findById(userId);
+        if (userOptional.isPresent()) {
+            User usuario = userOptional.get();
+            boolean newStatus = !usuario.isEnabled();
+            usuario.setEnabled(newStatus);
+            usuarioRepositorio.save(usuario);
+            log.info("Usuario {} ahora enabled={}", usuario.getUsername(), newStatus);
+            return newStatus;
+        }
+        return false;
+    }
+
+    @Transactional
     public void createPasswordResetTokenForUser(String email) {
         log.info("Creando token de reseteo de contraseña para email (username): {}", email);
         User user = usuarioRepositorio.findByUsername(email)
@@ -148,9 +160,8 @@ public class UsuarioServicio implements UserDetailsService {
         try {
             emailService.sendPasswordResetEmail(user.getUsername(), token);
             log.info("Link de reseteo de contraseña enviado a: {}", email);
-        } catch (MessagingException e) {
+        } catch (Exception e) {
             log.error("Error al enviar email de reseteo de contraseña a {}: {}", email, e.getMessage());
-            throw new RuntimeException("Fallo al enviar el email de reseteo de contraseña.", e);
         }
     }
 
@@ -184,10 +195,16 @@ public class UsuarioServicio implements UserDetailsService {
 
     @Transactional
     public void updateUserProfile(User user, String nombreCompleto, String ubicacion, Integer edad, String bio) {
+        updateUserProfile(user, nombreCompleto, ubicacion, edad, bio, null, null, null, null);
+    }
+
+    @Transactional
+    public void updateUserProfile(User user, String nombreCompleto, String ubicacion, Integer edad, String bio,
+                                  String telefono, String dni, String posicionHabitual, String avatarUrl) {
         log.info("Actualizando perfil del usuario: {}", user.getUsername());
 
-        if (nombreCompleto != null) {
-            user.setNombreCompleto(nombreCompleto);
+        if (nombreCompleto != null && !nombreCompleto.isBlank()) {
+            user.setNombreCompleto(nombreCompleto.trim());
         }
         if (ubicacion != null) {
             user.setUbicacion(ubicacion);
@@ -197,6 +214,18 @@ public class UsuarioServicio implements UserDetailsService {
         }
         if (bio != null) {
             user.setBio(bio);
+        }
+        if (telefono != null) {
+            user.setTelefono(telefono.trim());
+        }
+        if (dni != null) {
+            user.setDni(dni.trim());
+        }
+        if (posicionHabitual != null) {
+            user.setPosicionHabitual(posicionHabitual.trim());
+        }
+        if (avatarUrl != null) {
+            user.setAvatarUrl(avatarUrl);
         }
         usuarioRepositorio.save(user);
         log.info("Perfil actualizado correctamente para usuario: {}", user.getUsername());
@@ -233,7 +262,6 @@ public class UsuarioServicio implements UserDetailsService {
             rolesToSet.add(roleRepositorio.findByName(ERole.ROLE_USER)
                     .orElseThrow(() -> new RuntimeException("Error: Rol 'USER' no encontrado.")));
         } else {
-            // Lógica para roles que no sean ADMIN, COMPLEX_OWNER o USER.
             for (ERole roleName : newRolesEnum) {
                 rolesToSet.add(roleRepositorio.findByName(roleName)
                         .orElseThrow(() -> new RuntimeException("Error: Rol '" + roleName.name() + "' no encontrado.")));
@@ -264,15 +292,6 @@ public class UsuarioServicio implements UserDetailsService {
         Optional<User> userOptional = usuarioRepositorio.findById(userId);
         if (userOptional.isPresent()) {
             User user = userOptional.get();
-            // Lógica para eliminar la foto de perfil del usuario si aplica
-            // if (user.getProfilePictureUrl() != null && !user.getProfilePictureUrl().isEmpty()) {
-            //     try {
-            //         s3StorageService.deleteFile(user.getProfilePictureUrl());
-            //         log.info("Foto de perfil de usuario {} eliminada de S3.", user.getUsername());
-            //     } catch (Exception e) {
-            //         log.error("Error al eliminar foto de perfil de S3 para usuario {}: {}", user.getUsername(), e.getMessage());
-            //     }
-            // }
             usuarioRepositorio.delete(user);
             log.info("Usuario {} (ID {}) eliminado exitosamente.", user.getUsername(), userId);
         } else {

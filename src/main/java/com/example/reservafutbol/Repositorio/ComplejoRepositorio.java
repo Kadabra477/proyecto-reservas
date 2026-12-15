@@ -12,5 +12,10 @@ import java.util.Optional;
 public interface ComplejoRepositorio extends JpaRepository<Complejo, Long> {
 
     Optional<Complejo> findByNombre(String nombre);
+    Optional<Complejo> findBySlug(String slug);
+    boolean existsBySlug(String slug);
     List<Complejo> findByPropietario(User propietario);
+    List<Complejo> findByActivoTrue();
+    List<Complejo> findByTipoDeporte(String tipoDeporte);
+    List<Complejo> findByTipoDeporteAndActivoTrue(String tipoDeporte);
 }

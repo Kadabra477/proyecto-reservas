@@ -17,22 +17,23 @@ public class PagoServicio {
 
     private static final Logger log = LoggerFactory.getLogger(PagoServicio.class);
 
-    @Value("${MERCADO_PAGO_ACCESS_TOKEN}") // Inyectar el token desde properties
+    @Value("${mercadopago.access-token:${MERCADO_PAGO_ACCESS_TOKEN:}}")
     private String accessToken;
 
     private static final String BASE_URL = "https://api.mercadopago.com/v1/";
+    private final OkHttpClient httpClient = new OkHttpClient();
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public JsonNode obtenerPagoPorId(String paymentId) throws Exception {
-        OkHttpClient client = new OkHttpClient();
-        String url = BASE_URL + "payments/" + paymentId + "?access_token=" + accessToken; // Usar el token inyectado
+        String url = BASE_URL + "payments/" + paymentId;
 
         Request request = new Request.Builder()
                 .url(url)
                 .get()
-                .addHeader("Authorization", "Bearer " + accessToken) // Mejor práctica: enviar token en el header Authorization
+                .addHeader("Authorization", "Bearer " + accessToken)
                 .build();
 
-        try (Response response = client.newCall(request).execute()) {
+        try (Response response = httpClient.newCall(request).execute()) {
             if (!response.isSuccessful()) {
                 String responseBody = response.body() != null ? response.body().string() : "No response body";
                 log.error("Error al consultar pago a Mercado Pago: Código={}, Mensaje={}, Body={}",
@@ -40,14 +41,12 @@ public class PagoServicio {
                 throw new RuntimeException("Error al consultar pago: " + response.message() + " - " + responseBody);
             }
 
-            ObjectMapper mapper = new ObjectMapper();
-            String responseBody = response.body().string();
-            // Asegúrate de que el body no esté vacío antes de leerlo como JSON
+            String responseBody = response.body() != null ? response.body().string() : null;
             if (responseBody == null || responseBody.trim().isEmpty()) {
                 log.warn("Respuesta vacía al consultar pago {} de Mercado Pago.", paymentId);
-                return mapper.readTree("{}"); // Devuelve un JSON vacío para evitar NPE
+                return objectMapper.readTree("{}");
             }
-            return mapper.readTree(responseBody);
+            return objectMapper.readTree(responseBody);
         } catch (IOException e) {
             log.error("Error de I/O o al procesar la respuesta JSON de Mercado Pago para pago {}: {}", paymentId, e.getMessage(), e);
             throw new RuntimeException("Error de conexión/parsing con Mercado Pago", e);

@@ -17,16 +17,30 @@ public class CrearComplejoRequest {
     @NotBlank(message = "El nombre del complejo es obligatorio")
     private String nombre;
 
+    private String slug;
+
     @NotBlank(message = "El email del propietario es obligatorio")
     @Email(message = "El email del propietario debe ser válido.")
     private String propietarioUsername;
 
     private String descripcion;
+    private String descripcionCorta;
+    private String tipoDeporte = "FUTBOL";
+    private String colorPrimario = "#16a34a";
+    private Boolean activo = true;
+    private Integer duracionTurnoMinutos = 60;
+
     private String ubicacion;
+    private Double latitud;
+    private Double longitud;
+    private String googleMapsUrl;
     private String telefono;
-    // ¡Campo 'fotoUrl' ELIMINADO de aquí! La imagen se enviará como MultipartFile.
     private LocalTime horarioApertura;
     private LocalTime horarioCierre;
+    private Integer descuentoHorarioVallePct;
+    private LocalTime horaInicioValle;
+    private LocalTime horaFinValle;
+    private Map<String, Double> adicionalesPrecios;
 
     @NotNull(message = "Debe especificar la cantidad de canchas por tipo.")
     private Map<String, Integer> canchaCounts;
@@ -42,4 +56,18 @@ public class CrearComplejoRequest {
 
     @NotNull(message = "Debe especificar si las canchas tienen techo.")
     private Map<String, Boolean> canchaTecho;
+
+    // Políticas de cobro y seña
+    private Double porcentajeSena = 50.0;
+    private Boolean permiteSena = true;
+    private Boolean permitePagoTotal = true;
+    private Boolean permiteTransferencia = true;
+    private Boolean permiteEfectivo = true;
+
+    // Datos bancarios para transferencias directas (CBU/Alias)
+    private String aliasBancario;
+    private String cbuBancario;
+    private String bancoNombre;
+    private String titularCuenta;
+    private String cuitTitular;
 }

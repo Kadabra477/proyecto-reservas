@@ -10,10 +10,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.text.Normalizer;
 import java.time.LocalTime;
 import java.util.*;
-import java.io.IOException;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import com.example.reservafutbol.payload.request.CrearComplejoRequest;
+import com.example.reservafutbol.payload.request.CrearComplejoWizardRequest;
+import com.example.reservafutbol.payload.response.ComplejoResponseDTO;
+import com.example.reservafutbol.Configuracion.JWTUtil;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.Authentication;
 
 @Service
 public class ComplejoServicio {
@@ -29,6 +38,37 @@ public class ComplejoServicio {
     @Autowired
     private S3StorageService s3StorageService;
 
+    @Autowired
+    private JWTUtil jwtUtil;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    public String generarSlug(String nombre) {
+        if (nombre == null || nombre.isBlank()) {
+            return "complejo-" + UUID.randomUUID().toString().substring(0, 8);
+        }
+        String normalized = Normalizer.normalize(nombre, Normalizer.Form.NFD);
+        Pattern pattern = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
+        String noAccents = pattern.matcher(normalized).replaceAll("");
+        String baseSlug = noAccents.toLowerCase().trim()
+                .replaceAll("[^a-z0-9\\s-]", "")
+                .replaceAll("\\s+", "-")
+                .replaceAll("-+", "-");
+
+        if (baseSlug.isBlank()) {
+            baseSlug = "complejo";
+        }
+
+        String candidate = baseSlug;
+        int counter = 1;
+        while (complejoRepositorio.existsBySlug(candidate)) {
+            candidate = baseSlug + "-" + counter;
+            counter++;
+        }
+        return candidate;
+    }
+
     @Transactional
     public Complejo crearComplejo(Complejo complejo, String propietarioUsername) {
         log.info("Creando nuevo complejo (detallado): {} para propietario: {}", complejo.getNombre(), propietarioUsername);
@@ -36,8 +76,15 @@ public class ComplejoServicio {
         if (complejo.getNombre() == null || complejo.getNombre().isBlank()) {
             throw new IllegalArgumentException("El nombre del complejo es obligatorio.");
         }
+        if (complejo.getSlug() == null || complejo.getSlug().isBlank()) {
+            complejo.setSlug(generarSlug(complejo.getNombre()));
+        }
         if (complejo.getHorarioApertura() == null) complejo.setHorarioApertura(LocalTime.of(8, 0));
         if (complejo.getHorarioCierre() == null) complejo.setHorarioCierre(LocalTime.of(22, 0));
+        if (complejo.getActivo() == null) complejo.setActivo(true);
+        if (complejo.getDuracionTurnoMinutos() == null) complejo.setDuracionTurnoMinutos(60);
+        if (complejo.getColorPrimario() == null) complejo.setColorPrimario("#16a34a");
+        if (complejo.getTipoDeporte() == null) complejo.setTipoDeporte("FUTBOL");
 
         User propietario = usuarioServicio.findByUsername(propietarioUsername)
                 .orElseThrow(() -> new IllegalArgumentException("Propietario no encontrado con username: " + propietarioUsername));
@@ -45,6 +92,7 @@ public class ComplejoServicio {
 
         if (complejo.getCanchaCounts() == null) complejo.setCanchaCounts(new HashMap<>());
         if (complejo.getCanchaPrices() == null) complejo.setCanchaPrices(new HashMap<>());
+        if (complejo.getCanchaPricesPico() == null) complejo.setCanchaPricesPico(new HashMap<>());
         if (complejo.getCanchaSurfaces() == null) complejo.setCanchaSurfaces(new HashMap<>());
         if (complejo.getCanchaIluminacion() == null) complejo.setCanchaIluminacion(new HashMap<>());
         if (complejo.getCanchaTecho() == null) complejo.setCanchaTecho(new HashMap<>());
@@ -53,8 +101,10 @@ public class ComplejoServicio {
     }
 
     @Transactional
-    public Complejo crearComplejoParaAdmin(String nombreComplejo, String propietarioUsername,
-                                           String descripcion, String ubicacion, String telefono,
+    public Complejo crearComplejoParaAdmin(String nombreComplejo, String slug, String propietarioUsername,
+                                           String descripcion, String descripcionCorta, String tipoDeporte,
+                                           String colorPrimario, Boolean activo, Integer duracionTurnoMinutos,
+                                           String ubicacion, String telefono,
                                            MultipartFile coverPhoto, MultipartFile[] carouselPhotos,
                                            LocalTime horarioApertura, LocalTime horarioCierre,
                                            Map<String, Integer> canchaCounts,
@@ -77,14 +127,28 @@ public class ComplejoServicio {
         Set<ERole> desiredRoles = new HashSet<>();
         desiredRoles.add(ERole.ROLE_USER);
         desiredRoles.add(ERole.ROLE_COMPLEX_OWNER);
-
         usuarioServicio.updateUserRoles(propietario.getId(), desiredRoles);
 
         Complejo nuevoComplejo = new Complejo();
         nuevoComplejo.setNombre(nombreComplejo);
         nuevoComplejo.setPropietario(propietario);
 
+        if (slug == null || slug.isBlank()) {
+            nuevoComplejo.setSlug(generarSlug(nombreComplejo));
+        } else {
+            if (complejoRepositorio.existsBySlug(slug)) {
+                throw new IllegalArgumentException("El slug '" + slug + "' ya está en uso.");
+            }
+            nuevoComplejo.setSlug(slug);
+        }
+
         nuevoComplejo.setDescripcion(descripcion);
+        nuevoComplejo.setDescripcionCorta(descripcionCorta);
+        nuevoComplejo.setTipoDeporte(tipoDeporte != null ? tipoDeporte : "FUTBOL");
+        nuevoComplejo.setColorPrimario(colorPrimario != null ? colorPrimario : "#16a34a");
+        nuevoComplejo.setActivo(activo != null ? activo : true);
+        nuevoComplejo.setDuracionTurnoMinutos(duracionTurnoMinutos != null ? duracionTurnoMinutos : 60);
+
         nuevoComplejo.setUbicacion(ubicacion);
         nuevoComplejo.setTelefono(telefono);
 
@@ -115,6 +179,304 @@ public class ComplejoServicio {
         return complejoRepositorio.save(nuevoComplejo);
     }
 
+    // Sobrecarga para mantener retrocompatibilidad
+    @Transactional
+    public Complejo crearComplejoParaAdmin(String nombreComplejo, String propietarioUsername,
+                                           String descripcion, String ubicacion, String telefono,
+                                           MultipartFile coverPhoto, MultipartFile[] carouselPhotos,
+                                           LocalTime horarioApertura, LocalTime horarioCierre,
+                                           Map<String, Integer> canchaCounts,
+                                           Map<String, Double> canchaPrices,
+                                           Map<String, String> canchaSurfaces,
+                                           Map<String, Boolean> canchaIluminacion,
+                                           Map<String, Boolean> canchaTecho) throws IOException {
+        return crearComplejoParaAdmin(
+                nombreComplejo, null, propietarioUsername,
+                descripcion, null, "FUTBOL",
+                "#16a34a", true, 60,
+                ubicacion, telefono,
+                coverPhoto, carouselPhotos,
+                horarioApertura, horarioCierre,
+                canchaCounts, canchaPrices, canchaSurfaces, canchaIluminacion, canchaTecho
+        );
+    }
+
+    @Transactional
+    public Complejo crearComplejoDesdeRequest(CrearComplejoRequest request,
+                                              MultipartFile coverPhoto,
+                                              MultipartFile[] carouselPhotos) throws IOException {
+        log.info("ADMIN creando complejo '{}' para propietario '{}'", request.getNombre(), request.getPropietarioUsername());
+
+        if (request.getNombre() == null || request.getNombre().isBlank()) {
+            throw new IllegalArgumentException("El nombre del complejo es obligatorio.");
+        }
+        if (complejoRepositorio.findByNombre(request.getNombre()).isPresent()) {
+            throw new IllegalArgumentException("Ya existe un complejo con el nombre: " + request.getNombre());
+        }
+
+        User propietario = usuarioServicio.findByUsername(request.getPropietarioUsername())
+                .orElseThrow(() -> new IllegalArgumentException("Propietario no encontrado con username: " + request.getPropietarioUsername()));
+
+        Set<ERole> desiredRoles = new HashSet<>();
+        desiredRoles.add(ERole.ROLE_USER);
+        desiredRoles.add(ERole.ROLE_COMPLEX_OWNER);
+        usuarioServicio.updateUserRoles(propietario.getId(), desiredRoles);
+
+        Complejo nuevoComplejo = new Complejo();
+        nuevoComplejo.setNombre(request.getNombre());
+        nuevoComplejo.setPropietario(propietario);
+
+        if (request.getSlug() == null || request.getSlug().isBlank()) {
+            nuevoComplejo.setSlug(generarSlug(request.getNombre()));
+        } else {
+            if (complejoRepositorio.existsBySlug(request.getSlug())) {
+                throw new IllegalArgumentException("El slug '" + request.getSlug() + "' ya está en uso.");
+            }
+            nuevoComplejo.setSlug(request.getSlug());
+        }
+
+        nuevoComplejo.setDescripcion(request.getDescripcion());
+        nuevoComplejo.setDescripcionCorta(request.getDescripcionCorta());
+        nuevoComplejo.setTipoDeporte(request.getTipoDeporte() != null ? request.getTipoDeporte() : "FUTBOL");
+        nuevoComplejo.setColorPrimario(request.getColorPrimario() != null ? request.getColorPrimario() : "#16a34a");
+        nuevoComplejo.setActivo(request.getActivo() != null ? request.getActivo() : true);
+        nuevoComplejo.setDuracionTurnoMinutos(request.getDuracionTurnoMinutos() != null ? request.getDuracionTurnoMinutos() : 60);
+
+        nuevoComplejo.setUbicacion(request.getUbicacion());
+        nuevoComplejo.setLatitud(request.getLatitud());
+        nuevoComplejo.setLongitud(request.getLongitud());
+        nuevoComplejo.setGoogleMapsUrl(request.getGoogleMapsUrl());
+        aplicarCoordsDesdeUrlSiFaltan(nuevoComplejo);
+        nuevoComplejo.setTelefono(request.getTelefono());
+        if (request.getDescuentoHorarioVallePct() != null) {
+            nuevoComplejo.setDescuentoHorarioVallePct(Math.max(0, Math.min(80, request.getDescuentoHorarioVallePct())));
+        }
+        nuevoComplejo.setHoraInicioValle(request.getHoraInicioValle());
+        nuevoComplejo.setHoraFinValle(request.getHoraFinValle());
+        nuevoComplejo.setAdicionalesPrecios(request.getAdicionalesPrecios() != null ? new HashMap<>(request.getAdicionalesPrecios()) : new HashMap<>());
+
+        // Políticas de seña y cobro
+        nuevoComplejo.setPorcentajeSena(request.getPorcentajeSena() != null ? request.getPorcentajeSena() : 50.0);
+        nuevoComplejo.setPermiteSena(request.getPermiteSena() != null ? request.getPermiteSena() : true);
+        nuevoComplejo.setPermitePagoTotal(request.getPermitePagoTotal() != null ? request.getPermitePagoTotal() : true);
+        nuevoComplejo.setPermiteTransferencia(request.getPermiteTransferencia() != null ? request.getPermiteTransferencia() : true);
+        nuevoComplejo.setPermiteEfectivo(request.getPermiteEfectivo() != null ? request.getPermiteEfectivo() : true);
+
+        // Datos bancarios
+        nuevoComplejo.setAliasBancario(request.getAliasBancario());
+        nuevoComplejo.setCbuBancario(request.getCbuBancario());
+        nuevoComplejo.setBancoNombre(request.getBancoNombre());
+        nuevoComplejo.setTitularCuenta(request.getTitularCuenta());
+        nuevoComplejo.setCuitTitular(request.getCuitTitular());
+
+        Map<String, String> fotoUrlsPorResolucion = new HashMap<>();
+
+        if (coverPhoto != null && !coverPhoto.isEmpty()) {
+            Map<String, String> coverPhotoUrls = s3StorageService.uploadImageWithResolutions(coverPhoto, "cover/");
+            fotoUrlsPorResolucion.putAll(coverPhotoUrls);
+        }
+
+        if (carouselPhotos != null && carouselPhotos.length > 0) {
+            List<Map<String, String>> uploadedCarouselImages = s3StorageService.uploadMultipleImagesWithResolutions(carouselPhotos, "carousel/");
+            uploadedCarouselImages.forEach(imgMap -> {
+                fotoUrlsPorResolucion.put("carousel_" + UUID.randomUUID().toString(), imgMap.get("original"));
+            });
+        }
+        nuevoComplejo.setFotoUrlsPorResolucion(fotoUrlsPorResolucion);
+
+        nuevoComplejo.setHorarioApertura(request.getHorarioApertura() != null ? request.getHorarioApertura() : LocalTime.of(8, 0));
+        nuevoComplejo.setHorarioCierre(request.getHorarioCierre() != null ? request.getHorarioCierre() : LocalTime.of(22, 0));
+
+        nuevoComplejo.setCanchaCounts(request.getCanchaCounts() != null ? new HashMap<>(request.getCanchaCounts()) : new HashMap<>());
+        nuevoComplejo.setCanchaPrices(request.getCanchaPrices() != null ? new HashMap<>(request.getCanchaPrices()) : new HashMap<>());
+        nuevoComplejo.setCanchaSurfaces(request.getCanchaSurfaces() != null ? new HashMap<>(request.getCanchaSurfaces()) : new HashMap<>());
+        nuevoComplejo.setCanchaIluminacion(request.getCanchaIluminacion() != null ? new HashMap<>(request.getCanchaIluminacion()) : new HashMap<>());
+        nuevoComplejo.setCanchaTecho(request.getCanchaTecho() != null ? new HashMap<>(request.getCanchaTecho()) : new HashMap<>());
+
+        return complejoRepositorio.save(nuevoComplejo);
+    }
+
+    @Transactional
+    public Map<String, Object> crearComplejoDesdeWizard(CrearComplejoWizardRequest request, Authentication authentication) {
+        log.info("Iniciando creación de complejo desde Wizard: {}", request.getNombre());
+
+        User propietario = null;
+
+        // 1. Resolver Propietario mediante sesión autenticada o credenciales
+        if (authentication != null && authentication.isAuthenticated() && !"anonymousUser".equals(authentication.getName())) {
+            String currentUsername = authentication.getName();
+            propietario = usuarioServicio.findByUsername(currentUsername).orElse(null);
+        }
+
+        // Si no está autenticado previamente, autenticar o registrar con email y contraseña provistos en el wizard
+        if (propietario == null) {
+            String email = request.getEmail();
+            String password = request.getPassword();
+
+            if (email == null || email.isBlank()) {
+                throw new IllegalArgumentException("Debe ingresar su correo electrónico para crear y vincular el complejo.");
+            }
+            if (password == null || password.length() < 6) {
+                throw new IllegalArgumentException("La contraseña debe tener al menos 6 caracteres.");
+            }
+
+            Optional<User> existingUserOpt = usuarioServicio.findByUsername(email);
+            if (existingUserOpt.isPresent()) {
+                User existing = existingUserOpt.get();
+                if (!passwordEncoder.matches(password, existing.getPassword())) {
+                    throw new IllegalArgumentException("El correo " + email + " ya está registrado. Por favor verificá la contraseña o iniciá sesión.");
+                }
+                propietario = existing;
+            } else {
+                String nombreProp = (request.getNombrePropietario() != null && !request.getNombrePropietario().isBlank())
+                        ? request.getNombrePropietario()
+                        : (request.getNombre() != null ? "Dueño de " + request.getNombre() : "Dueño Complejo");
+
+                User nuevoUsuario = new User(email, passwordEncoder.encode(password), nombreProp);
+                nuevoUsuario.setEnabled(true);
+                nuevoUsuario = usuarioServicio.registerNewUser(nuevoUsuario);
+                propietario = nuevoUsuario;
+            }
+        }
+
+        // 2. Asignar rol COMPLEX_OWNER preservando ROLE_ADMIN si ya es administrador
+        boolean yaEsAdmin = propietario.getRoles().stream()
+                .anyMatch(r -> r.getName().equals(ERole.ROLE_ADMIN));
+        if (!yaEsAdmin) {
+            Set<ERole> roles = new HashSet<>();
+            roles.add(ERole.ROLE_USER);
+            roles.add(ERole.ROLE_COMPLEX_OWNER);
+            usuarioServicio.updateUserRoles(propietario.getId(), roles);
+            propietario = usuarioServicio.findById(propietario.getId()).orElse(propietario);
+        }
+
+        // 3. Crear entidad Complejo
+        String nombreComplejo = (request.getNombre() != null && !request.getNombre().isBlank())
+                ? request.getNombre().trim()
+                : "Mi Complejo Deportivo";
+
+        Complejo nuevoComplejo = new Complejo();
+        nuevoComplejo.setNombre(nombreComplejo);
+        nuevoComplejo.setPropietario(propietario);
+
+        // Slug personalizado o autogenerado
+        String slug = request.getSlug();
+        if (slug == null || slug.isBlank()) {
+            slug = generarSlug(nombreComplejo);
+        } else {
+            slug = slug.toLowerCase().trim()
+                    .replaceAll("[^a-z0-9-]", "-")
+                    .replaceAll("-+", "-");
+            if (complejoRepositorio.existsBySlug(slug)) {
+                slug = generarSlug(slug);
+            }
+        }
+        nuevoComplejo.setSlug(slug);
+
+        nuevoComplejo.setUbicacion(request.getDireccion() != null && !request.getDireccion().isBlank()
+                ? request.getDireccion()
+                : "Dirección a definir");
+        nuevoComplejo.setLatitud(request.getLatitud());
+        nuevoComplejo.setLongitud(request.getLongitud());
+        nuevoComplejo.setGoogleMapsUrl(request.getGoogleMapsUrl());
+        aplicarCoordsDesdeUrlSiFaltan(nuevoComplejo);
+        nuevoComplejo.setTelefono(request.getTelefono() != null && !request.getTelefono().isBlank()
+                ? request.getTelefono()
+                : "2634200763");
+
+        // Horarios de apertura y cierre
+        try {
+            nuevoComplejo.setHorarioApertura(request.getHoraApertura() != null
+                    ? LocalTime.parse(request.getHoraApertura())
+                    : LocalTime.of(8, 0));
+        } catch (Exception e) {
+            nuevoComplejo.setHorarioApertura(LocalTime.of(8, 0));
+        }
+
+        try {
+            nuevoComplejo.setHorarioCierre(request.getHoraCierre() != null
+                    ? LocalTime.parse(request.getHoraCierre())
+                    : LocalTime.of(23, 0));
+        } catch (Exception e) {
+            nuevoComplejo.setHorarioCierre(LocalTime.of(23, 0));
+        }
+
+        nuevoComplejo.setDuracionTurnoMinutos(request.getDuracionTurnoMinutos() != null ? request.getDuracionTurnoMinutos() : 60);
+        nuevoComplejo.setPorcentajeSena(request.getPorcentajeSena() != null ? request.getPorcentajeSena() : 50.0);
+        nuevoComplejo.setPermiteSena(request.getPermiteSena() != null ? request.getPermiteSena() : true);
+        nuevoComplejo.setPermitePagoTotal(request.getPermitePagoTotal() != null ? request.getPermitePagoTotal() : true);
+        nuevoComplejo.setPermiteTransferencia(request.getPermiteTransferencia() != null ? request.getPermiteTransferencia() : true);
+        nuevoComplejo.setPermiteEfectivo(true);
+        nuevoComplejo.setAliasBancario(request.getAliasBancario() != null && !request.getAliasBancario().isBlank()
+                ? request.getAliasBancario()
+                : "dondejuego." + slug);
+        nuevoComplejo.setCbuBancario(request.getCbuBancario());
+
+        nuevoComplejo.setColorPrimario("#7c3aed");
+        nuevoComplejo.setActivo(true);
+
+        // Determinar Tipo de Deporte real (no asumir PADEL si es de FÚTBOL)
+        String tipoDep = request.getTipoDeporte();
+        if (tipoDep == null || tipoDep.isBlank()) {
+            boolean tieneFutbol = request.getCanchaCounts() != null && (
+                    request.getCanchaCounts().getOrDefault("Fútbol 5", 0) > 0 ||
+                    request.getCanchaCounts().getOrDefault("Fútbol 7", 0) > 0
+            );
+            boolean tienePadel = request.getCanchaCounts() != null && request.getCanchaCounts().getOrDefault("Pádel", 0) > 0;
+            boolean tieneTenis = request.getCanchaCounts() != null && request.getCanchaCounts().getOrDefault("Tenis", 0) > 0;
+
+            int cantDeportes = (tieneFutbol ? 1 : 0) + (tienePadel ? 1 : 0) + (tieneTenis ? 1 : 0);
+            if (cantDeportes > 1) {
+                tipoDep = "MULTIDEPORTE";
+            } else if (tieneFutbol) {
+                tipoDep = "FUTBOL";
+            } else if (tieneTenis) {
+                tipoDep = "TENIS";
+            } else {
+                tipoDep = "PADEL";
+            }
+        }
+        nuevoComplejo.setTipoDeporte(tipoDep);
+
+        if (request.getPortadaUrl() != null && !request.getPortadaUrl().isBlank()) {
+            nuevoComplejo.setPortadaUrl(request.getPortadaUrl());
+        }
+
+        // Canchas maps
+        nuevoComplejo.setCanchaCounts(request.getCanchaCounts() != null ? new HashMap<>(request.getCanchaCounts()) : new HashMap<>());
+        nuevoComplejo.setCanchaPrices(request.getCanchaPrices() != null ? new HashMap<>(request.getCanchaPrices()) : new HashMap<>());
+        nuevoComplejo.setCanchaPricesPico(request.getCanchaPricesPico() != null ? new HashMap<>(request.getCanchaPricesPico()) : new HashMap<>());
+        if (request.getHoraInicioPico() != null && !request.getHoraInicioPico().isBlank()) {
+            try { nuevoComplejo.setHoraInicioPico(LocalTime.parse(request.getHoraInicioPico())); } catch (Exception ignored) {}
+        }
+        if (request.getHoraFinPico() != null && !request.getHoraFinPico().isBlank()) {
+            try { nuevoComplejo.setHoraFinPico(LocalTime.parse(request.getHoraFinPico())); } catch (Exception ignored) {}
+        }
+        nuevoComplejo.setCanchaSurfaces(request.getCanchaSurfaces() != null ? new HashMap<>(request.getCanchaSurfaces()) : new HashMap<>());
+        nuevoComplejo.setCanchaIluminacion(request.getCanchaIluminacion() != null ? new HashMap<>(request.getCanchaIluminacion()) : new HashMap<>());
+        nuevoComplejo.setCanchaTecho(request.getCanchaTecho() != null ? new HashMap<>(request.getCanchaTecho()) : new HashMap<>());
+
+        Complejo guardado = complejoRepositorio.save(nuevoComplejo);
+        log.info("Complejo guardado exitosamente desde Wizard con ID {} y slug {}", guardado.getId(), guardado.getSlug());
+
+        // Generar JWT Token para el propietario
+        String token = jwtUtil.generateTokenFromUser(propietario);
+        String rolPrincipal = yaEsAdmin ? "ADMIN" : "COMPLEX_OWNER";
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("token", token);
+        response.put("usuario", Map.of(
+                "id", propietario.getId(),
+                "username", propietario.getUsername(),
+                "nombreCompleto", propietario.getNombreCompleto(),
+                "role", rolPrincipal
+        ));
+        response.put("complejo", new ComplejoResponseDTO(guardado));
+        response.put("message", "¡Complejo creado exitosamente! Bienvenido a DondeJuego.");
+
+        return response;
+    }
+
     @Transactional(readOnly = true)
     public List<Complejo> listarTodosLosComplejos() {
         log.info("Listando todos los complejos.");
@@ -122,11 +484,75 @@ public class ComplejoServicio {
     }
 
     @Transactional(readOnly = true)
+    public List<Complejo> listarComplejosActivos() {
+        log.info("Listando complejos activos.");
+        return complejoRepositorio.findByActivoTrue();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Complejo> listarComplejosPorDeporte(String tipoDeporte) {
+        log.info("Listando complejos para deporte: {}", tipoDeporte);
+        return complejoRepositorio.findByTipoDeporteAndActivoTrue(tipoDeporte);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Complejo> buscarComplejoPorSlug(String slug) {
+        log.info("Buscando complejo por slug: {}", slug);
+        return complejoRepositorio.findBySlug(slug);
+    }
+
+    /**
+     * Verifica de forma centralizada si un usuario puede gestionar/operar un complejo.
+     * ADMIN: acceso global; COMPLEX_OWNER: solo sus propios complejos;
+     * CLUB_STAFF: solo su complejo asignado (complejoAsignadoId).
+     */
+    public boolean tienePermisoGestion(Complejo complejo, User usuario) {
+        if (complejo == null || usuario == null) return false;
+        boolean isAdmin = usuario.getRoles().stream().anyMatch(r -> r.getName().equals(ERole.ROLE_ADMIN));
+        if (isAdmin) return true;
+
+        boolean isOwner = usuario.getRoles().stream().anyMatch(r -> r.getName().equals(ERole.ROLE_COMPLEX_OWNER))
+                && complejo.getPropietario() != null
+                && complejo.getPropietario().getId().equals(usuario.getId());
+        if (isOwner) return true;
+
+        boolean isStaff = usuario.getRoles().stream().anyMatch(r -> r.getName().equals(ERole.ROLE_CLUB_STAFF));
+        if (isStaff) {
+            return usuario.getComplejoAsignadoId() != null
+                    && usuario.getComplejoAsignadoId().equals(complejo.getId());
+        }
+        return false;
+    }
+
+    public void verificarPermisoGestion(Complejo complejo, User usuario, String mensajeError) {
+        if (!tienePermisoGestion(complejo, usuario)) {
+            throw new SecurityException(mensajeError != null ? mensajeError : "Acceso denegado: No tenés permisos para gestionar este complejo.");
+        }
+    }
+
+    @Transactional(readOnly = true)
     public List<Complejo> listarComplejosPorPropietario(String propietarioUsername) {
-        log.info("Listando complejos para propietario: {}.", propietarioUsername);
-        User propietario = usuarioServicio.findByUsername(propietarioUsername)
-                .orElseThrow(() -> new IllegalArgumentException("Propietario no encontrado con username: " + propietarioUsername));
-        return complejoRepositorio.findByPropietario(propietario);
+        log.info("Listando complejos para propietario/operario: {}.", propietarioUsername);
+        User usuario = usuarioServicio.findByUsername(propietarioUsername)
+                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado: " + propietarioUsername));
+
+        boolean isAdmin = usuario.getRoles().stream().anyMatch(r -> r.getName().equals(ERole.ROLE_ADMIN));
+        if (isAdmin) {
+            return complejoRepositorio.findAll();
+        }
+
+        List<Complejo> complejos = complejoRepositorio.findByPropietario(usuario);
+        if (!complejos.isEmpty()) {
+            return complejos;
+        }
+
+        boolean isStaff = usuario.getRoles().stream().anyMatch(r -> r.getName().equals(ERole.ROLE_CLUB_STAFF));
+        if (isStaff && usuario.getComplejoAsignadoId() != null) {
+            return complejoRepositorio.findById(usuario.getComplejoAsignadoId())
+                    .map(List::of)
+                    .orElse(Collections.emptyList());
+        }
+        return Collections.emptyList();
     }
 
     @Transactional(readOnly = true)
@@ -161,9 +587,37 @@ public class ComplejoServicio {
         }
 
         complejoExistente.setNombre(complejoDetails.getNombre());
+        if (complejoDetails.getSlug() != null && !complejoDetails.getSlug().isBlank()) {
+            if (!complejoDetails.getSlug().equalsIgnoreCase(complejoExistente.getSlug())
+                    && complejoRepositorio.existsBySlug(complejoDetails.getSlug())) {
+                throw new IllegalArgumentException("El slug ya está en uso por otro complejo.");
+            }
+            complejoExistente.setSlug(complejoDetails.getSlug());
+        } else if (complejoExistente.getSlug() == null || complejoExistente.getSlug().isBlank()) {
+            complejoExistente.setSlug(generarSlug(complejoDetails.getNombre()));
+        }
+
         complejoExistente.setDescripcion(complejoDetails.getDescripcion());
+        if (complejoDetails.getDescripcionCorta() != null) complejoExistente.setDescripcionCorta(complejoDetails.getDescripcionCorta());
+        if (complejoDetails.getTipoDeporte() != null) complejoExistente.setTipoDeporte(complejoDetails.getTipoDeporte());
+        if (complejoDetails.getColorPrimario() != null) complejoExistente.setColorPrimario(complejoDetails.getColorPrimario());
+        if (complejoDetails.getActivo() != null) complejoExistente.setActivo(complejoDetails.getActivo());
+        if (complejoDetails.getDuracionTurnoMinutos() != null) complejoExistente.setDuracionTurnoMinutos(complejoDetails.getDuracionTurnoMinutos());
+
         complejoExistente.setUbicacion(complejoDetails.getUbicacion());
+        if (complejoDetails.getLatitud() != null) complejoExistente.setLatitud(complejoDetails.getLatitud());
+        if (complejoDetails.getLongitud() != null) complejoExistente.setLongitud(complejoDetails.getLongitud());
+        if (complejoDetails.getGoogleMapsUrl() != null) complejoExistente.setGoogleMapsUrl(complejoDetails.getGoogleMapsUrl());
+        aplicarCoordsDesdeUrlSiFaltan(complejoExistente);
         complejoExistente.setTelefono(complejoDetails.getTelefono());
+        if (complejoDetails.getDescuentoHorarioVallePct() != null) {
+            complejoExistente.setDescuentoHorarioVallePct(Math.max(0, Math.min(80, complejoDetails.getDescuentoHorarioVallePct())));
+        }
+        if (complejoDetails.getHoraInicioValle() != null) complejoExistente.setHoraInicioValle(complejoDetails.getHoraInicioValle());
+        if (complejoDetails.getHoraFinValle() != null) complejoExistente.setHoraFinValle(complejoDetails.getHoraFinValle());
+        if (complejoDetails.getAdicionalesPrecios() != null) {
+            complejoExistente.setAdicionalesPrecios(new HashMap<>(complejoDetails.getAdicionalesPrecios()));
+        }
 
         Map<String, String> fotoUrlsActualizadas = complejoExistente.getFotoUrlsPorResolucion() != null ? new HashMap<>(complejoExistente.getFotoUrlsPorResolucion()) : new HashMap<>();
 
@@ -216,9 +670,28 @@ public class ComplejoServicio {
 
         complejoExistente.setCanchaCounts(complejoDetails.getCanchaCounts() != null ? new HashMap<>(complejoDetails.getCanchaCounts()) : new HashMap<>());
         complejoExistente.setCanchaPrices(complejoDetails.getCanchaPrices() != null ? new HashMap<>(complejoDetails.getCanchaPrices()) : new HashMap<>());
+        if (complejoDetails.getHoraInicioPico() != null) complejoExistente.setHoraInicioPico(complejoDetails.getHoraInicioPico());
+        if (complejoDetails.getHoraFinPico() != null) complejoExistente.setHoraFinPico(complejoDetails.getHoraFinPico());
+        if (complejoDetails.getCanchaPricesPico() != null) {
+            complejoExistente.setCanchaPricesPico(new HashMap<>(complejoDetails.getCanchaPricesPico()));
+        }
         complejoExistente.setCanchaSurfaces(complejoDetails.getCanchaSurfaces() != null ? new HashMap<>(complejoDetails.getCanchaSurfaces()) : new HashMap<>());
         complejoExistente.setCanchaIluminacion(complejoDetails.getCanchaIluminacion() != null ? new HashMap<>(complejoDetails.getCanchaIluminacion()) : new HashMap<>());
         complejoExistente.setCanchaTecho(complejoDetails.getCanchaTecho() != null ? new HashMap<>(complejoDetails.getCanchaTecho()) : new HashMap<>());
+
+        // Políticas de pago y seña
+        if (complejoDetails.getPorcentajeSena() != null) complejoExistente.setPorcentajeSena(complejoDetails.getPorcentajeSena());
+        if (complejoDetails.getPermiteSena() != null) complejoExistente.setPermiteSena(complejoDetails.getPermiteSena());
+        if (complejoDetails.getPermitePagoTotal() != null) complejoExistente.setPermitePagoTotal(complejoDetails.getPermitePagoTotal());
+        if (complejoDetails.getPermiteTransferencia() != null) complejoExistente.setPermiteTransferencia(complejoDetails.getPermiteTransferencia());
+        if (complejoDetails.getPermiteEfectivo() != null) complejoExistente.setPermiteEfectivo(complejoDetails.getPermiteEfectivo());
+
+        // Datos bancarios
+        if (complejoDetails.getAliasBancario() != null) complejoExistente.setAliasBancario(complejoDetails.getAliasBancario());
+        if (complejoDetails.getCbuBancario() != null) complejoExistente.setCbuBancario(complejoDetails.getCbuBancario());
+        if (complejoDetails.getBancoNombre() != null) complejoExistente.setBancoNombre(complejoDetails.getBancoNombre());
+        if (complejoDetails.getTitularCuenta() != null) complejoExistente.setTitularCuenta(complejoDetails.getTitularCuenta());
+        if (complejoDetails.getCuitTitular() != null) complejoExistente.setCuitTitular(complejoDetails.getCuitTitular());
 
         return complejoRepositorio.save(complejoExistente);
     }
@@ -252,5 +725,91 @@ public class ComplejoServicio {
 
         complejoRepositorio.deleteById(id);
         log.info("Complejo con ID {} eliminado exitosamente.", id);
+    }
+
+    @Transactional
+    public Complejo actualizarLayout3d(Long id, String layout3dJson, String username) {
+        log.info("Actualizando layout 3D del complejo ID {} por {}", id, username);
+        Complejo complejoExistente = complejoRepositorio.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Complejo no encontrado con ID: " + id));
+
+        User user = usuarioServicio.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado: " + username));
+
+        verificarPermisoGestion(complejoExistente, user, "No tienes permisos para modificar la distribución 3D de este complejo.");
+
+        complejoExistente.setLayout3dJson(layout3dJson);
+        return complejoRepositorio.save(complejoExistente);
+    }
+
+    /**
+     * Permite actualizar ubicación exacta de Google Maps, promociones Horario Valle
+     * y catálogo de adicionales del complejo directamente desde el Dashboard.
+     */
+    @Transactional
+    public Complejo actualizarConfigOperativa(Long id, Map<String, Object> payload, String username) {
+        Complejo c = complejoRepositorio.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Complejo no encontrado con ID: " + id));
+        User user = usuarioServicio.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado: " + username));
+        verificarPermisoGestion(c, user, "No tenés permisos para configurar este complejo.");
+
+        if (payload.containsKey("ubicacion") && payload.get("ubicacion") != null) {
+            c.setUbicacion(String.valueOf(payload.get("ubicacion")).trim());
+        }
+        if (payload.containsKey("googleMapsUrl")) {
+            Object rawUrl = payload.get("googleMapsUrl");
+            c.setGoogleMapsUrl(rawUrl != null && !String.valueOf(rawUrl).isBlank() ? String.valueOf(rawUrl).trim() : null);
+        }
+        if (payload.containsKey("latitud")) {
+            Object latObj = payload.get("latitud");
+            c.setLatitud(latObj != null && !String.valueOf(latObj).isBlank() ? Double.valueOf(String.valueOf(latObj)) : null);
+        }
+        if (payload.containsKey("longitud")) {
+            Object lonObj = payload.get("longitud");
+            c.setLongitud(lonObj != null && !String.valueOf(lonObj).isBlank() ? Double.valueOf(String.valueOf(lonObj)) : null);
+        }
+        aplicarCoordsDesdeUrlSiFaltan(c);
+
+        if (payload.containsKey("descuentoHorarioVallePct")) {
+            Object pctObj = payload.get("descuentoHorarioVallePct");
+            int pct = (pctObj != null && !String.valueOf(pctObj).isBlank()) ? Integer.parseInt(String.valueOf(pctObj)) : 0;
+            c.setDescuentoHorarioVallePct(Math.max(0, Math.min(80, pct)));
+        }
+        if (payload.containsKey("horaInicioValle")) {
+            Object hi = payload.get("horaInicioValle");
+            c.setHoraInicioValle(hi != null && !String.valueOf(hi).isBlank() ? LocalTime.parse(String.valueOf(hi)) : null);
+        }
+        if (payload.containsKey("horaFinValle")) {
+            Object hf = payload.get("horaFinValle");
+            c.setHoraFinValle(hf != null && !String.valueOf(hf).isBlank() ? LocalTime.parse(String.valueOf(hf)) : null);
+        }
+        if (payload.containsKey("adicionalesPrecios") && payload.get("adicionalesPrecios") instanceof Map<?, ?> rawMap) {
+            Map<String, Double> cleanMap = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    String k = String.valueOf(entry.getKey()).trim();
+                    double v = Double.parseDouble(String.valueOf(entry.getValue()));
+                    if (!k.isEmpty() && v >= 0) {
+                        cleanMap.put(k, v);
+                    }
+                }
+            }
+            c.setAdicionalesPrecios(cleanMap);
+        }
+        return complejoRepositorio.save(c);
+    }
+
+    private void aplicarCoordsDesdeUrlSiFaltan(Complejo c) {
+        if ((c.getLatitud() != null && c.getLongitud() != null) || c.getGoogleMapsUrl() == null || c.getGoogleMapsUrl().isBlank()) {
+            return;
+        }
+        java.util.regex.Matcher m = Pattern.compile("(?:@|q=|ll=)(-?\\d+\\.\\d+),\\s*(-?\\d+\\.\\d+)").matcher(c.getGoogleMapsUrl());
+        if (m.find()) {
+            try {
+                c.setLatitud(Double.parseDouble(m.group(1)));
+                c.setLongitud(Double.parseDouble(m.group(2)));
+            } catch (NumberFormatException ignored) {}
+        }
     }
 }

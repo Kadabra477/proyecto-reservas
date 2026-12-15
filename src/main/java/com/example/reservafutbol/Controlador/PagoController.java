@@ -1,14 +1,18 @@
 package com.example.reservafutbol.Controlador;
 
 import com.example.reservafutbol.DTO.PagoDTO;
+import com.example.reservafutbol.Modelo.EstadoReserva;
 import com.example.reservafutbol.Modelo.Reserva;
 import com.example.reservafutbol.Repositorio.ReservaRepositorio;
+import com.example.reservafutbol.Servicio.EmailService;
 import com.example.reservafutbol.Servicio.MercadoPagoService;
 import com.example.reservafutbol.Servicio.PagoServicio;
+import com.example.reservafutbol.Servicio.PdfGeneratorService;
 import com.example.reservafutbol.Servicio.ReservaServicio;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mercadopago.exceptions.MPApiException;
 import com.mercadopago.exceptions.MPException;
+import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,16 +21,29 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @RestController
 @RequestMapping("/api/pagos")
 public class PagoController {
 
     private static final Logger log = LoggerFactory.getLogger(PagoController.class);
+
+    private final ExecutorService asyncEmailExecutor = Executors.newFixedThreadPool(4);
+
+    @PreDestroy
+    public void cleanup() {
+        asyncEmailExecutor.shutdown();
+    }
 
     @Autowired
     private MercadoPagoService mercadoPagoService;
@@ -40,30 +57,66 @@ public class PagoController {
     @Autowired
     private ReservaRepositorio reservaRepository;
 
+    @Autowired(required = false)
+    private PdfGeneratorService pdfGeneratorService;
+
+    @Autowired(required = false)
+    private EmailService emailService;
+
+    /**
+     * Creación de preferencia de Mercado Pago.
+     * SEGURIDAD CRÍTICA: Se recalcula estrictamente el monto desde la base de datos (Precio de la cancha)
+     * para prevenir la vulnerabilidad de Manipulación de Precios desde el cliente (Price Tampering).
+     */
     @PostMapping("/crear-preferencia/{reservaId}")
-    public ResponseEntity<Map<String, String>> crearPreferencia(@PathVariable Long reservaId, @RequestBody PagoDTO pagoDTO) {
-        log.info("POST /api/pagos/crear-preferencia/{} recibido con DTO: {}", reservaId, pagoDTO);
+    public ResponseEntity<Map<String, String>> crearPreferencia(@PathVariable Long reservaId, @RequestBody(required = false) PagoDTO pagoDTO) {
+        log.info("POST /api/pagos/crear-preferencia/{} recibido.", reservaId);
         Map<String, String> response = new HashMap<>();
 
         try {
             Optional<Reserva> reservaOptional = reservaServicio.obtenerReserva(reservaId);
             if (reservaOptional.isEmpty()) {
-                log.warn("Intento de crear preferencia para reserva no encontrada con ID: {}", reservaId);
+                log.warn("Intento de crear preferencia para reserva inexistente con ID: {}", reservaId);
                 response.put("error", "Reserva no encontrada.");
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
             }
             Reserva reserva = reservaOptional.get();
 
-            // Usar el monto de la reserva si el DTO no especifica uno válido
-            BigDecimal montoFinal = (pagoDTO.getMonto() != null && pagoDTO.getMonto().compareTo(BigDecimal.ZERO) > 0) ? pagoDTO.getMonto() : reserva.getPrecio();
-            String pagadorFinal = (pagoDTO.getNombreCliente() != null && !pagoDTO.getNombreCliente().isEmpty()) ? pagoDTO.getNombreCliente() : reserva.getCliente();
+            // ─── RECALCULAR MONTO OFICIAL DESDE LA BASE DE DATOS (NUNCA CONFIAR EN EL FRONTEND) ───
+            BigDecimal montoTotalOficial = reserva.getMontoTotal();
+            if (montoTotalOficial == null || montoTotalOficial.compareTo(BigDecimal.ZERO) <= 0) {
+                montoTotalOficial = reserva.getPrecio();
+            }
+            if ((montoTotalOficial == null || montoTotalOficial.compareTo(BigDecimal.ZERO) <= 0) && reserva.getComplejo() != null) {
+                java.time.LocalTime horaReserva = (reserva.getFechaHora() != null) ? reserva.getFechaHora().toLocalTime() : null;
+                Double precioDB = reserva.getComplejo().obtenerPrecioParaHorario(reserva.getTipoCanchaReservada(), horaReserva);
+                if (precioDB == null && reserva.getComplejo().getCanchaPrices() != null) {
+                    precioDB = reserva.getComplejo().getCanchaPrices().get(reserva.getTipoCanchaReservada());
+                }
+                montoTotalOficial = (precioDB != null) ? BigDecimal.valueOf(precioDB) : BigDecimal.valueOf(20000.0);
+            }
 
-            if (montoFinal == null || montoFinal.compareTo(BigDecimal.ZERO) <= 0) {
-                log.error("Monto inválido para preferencia de pago de reserva ID {}: {}", reservaId, montoFinal);
-                response.put("error", "El monto del pago es inválido.");
+            BigDecimal montoFinal;
+            if ("SENA".equalsIgnoreCase(reserva.getTipoCobro()) && reserva.getComplejo() != null && Boolean.TRUE.equals(reserva.getComplejo().getPermiteSena())) {
+                double porcentaje = (reserva.getComplejo().getPorcentajeSena() != null && reserva.getComplejo().getPorcentajeSena() > 0)
+                        ? reserva.getComplejo().getPorcentajeSena()
+                        : 50.0;
+                montoFinal = montoTotalOficial.multiply(BigDecimal.valueOf(porcentaje / 100.0)).setScale(2, RoundingMode.HALF_UP);
+            } else {
+                montoFinal = montoTotalOficial.setScale(2, RoundingMode.HALF_UP);
+            }
+
+            String pagadorFinal = (reserva.getCliente() != null && !reserva.getCliente().isBlank())
+                    ? reserva.getCliente()
+                    : (pagoDTO != null && pagoDTO.getNombreCliente() != null ? pagoDTO.getNombreCliente() : "Jugador DondeJuego");
+
+            if (montoFinal.compareTo(BigDecimal.ZERO) <= 0) {
+                log.error("Monto inválido para preferencia de reserva ID {}: {}", reservaId, montoFinal);
+                response.put("error", "El monto calculado para la reserva es inválido.");
                 return ResponseEntity.badRequest().body(response);
             }
 
+            log.info("Monto oficial verificado para pago en Mercado Pago: ${} (Tipo: {})", montoFinal, reserva.getTipoCobro());
             String initPoint = mercadoPagoService.crearPreferencia(reservaId, pagadorFinal, montoFinal);
 
             if (initPoint != null && !initPoint.isEmpty()) {
@@ -75,16 +128,16 @@ public class PagoController {
                 response.put("error", "No se recibió el punto de inicio de Mercado Pago.");
                 return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
             }
+
         } catch (MPApiException e) {
             String errorMessage = e.getApiResponse() != null && e.getApiResponse().getContent() != null
                     ? "Error de la API de Mercado Pago: " + e.getApiResponse().getContent()
                     : "Error de la API de Mercado Pago: " + e.getMessage();
-            log.error("ERROR API Mercado Pago al crear preferencia para reserva ID {}: Status={}, Message={}, Response={}",
-                    reservaId, e.getStatusCode(), e.getMessage(), e.getApiResponse().getContent(), e);
+            log.error("ERROR API Mercado Pago al crear preferencia para reserva ID {}: {}", reservaId, errorMessage, e);
             response.put("error", errorMessage);
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
         } catch (MPException e) {
-            log.error("Error general de Mercado Pago al crear preferencia para reserva ID {}: {}", reservaId, e.getMessage(), e);
+            log.error("Error general de Mercado Pago para reserva ID {}: {}", reservaId, e.getMessage(), e);
             response.put("error", "Error interno al crear preferencia de pago: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
         } catch (Exception e) {
@@ -94,114 +147,137 @@ public class PagoController {
         }
     }
 
-    @RequestMapping(value = "/notificacion", method = {RequestMethod.POST, RequestMethod.GET})
+    /**
+     * Webhook / Notificación IPN de Mercado Pago con Idempotencia estricta.
+     */
+    @RequestMapping(value = {"/notificacion", "/webhook"}, method = {RequestMethod.POST, RequestMethod.GET})
     public ResponseEntity<String> recibirNotificacion(HttpServletRequest request) {
-        log.info("Recibida notificación IPN - Método: {}, Parámetros: {}", request.getMethod(), request.getParameterMap());
+        log.info("Recibida notificación de pago Mercado Pago - Método: {}, Parámetros: {}",
+                request.getMethod(), request.getParameterMap().keySet());
 
         try {
             String tipo = request.getParameter("type");
-            if (!"payment".equals(tipo)) {
+            if (tipo == null) {
+                tipo = request.getParameter("topic");
+            }
+
+            if (!"payment".equalsIgnoreCase(tipo)) {
                 log.info("Notificación de tipo no manejado: {}", tipo);
                 return ResponseEntity.ok("Tipo no manejado: " + tipo);
             }
 
             String paymentId = request.getParameter("data.id");
             if (paymentId == null) {
-                log.warn("Notificación de Mercado Pago sin 'data.id'. Parámetros: {}", request.getParameterMap());
+                paymentId = request.getParameter("id");
+            }
+
+            if (paymentId == null || paymentId.isBlank()) {
+                log.warn("Notificación de Mercado Pago sin ID de pago.");
                 return ResponseEntity.badRequest().body("Notificación sin ID de pago.");
             }
 
-            // TODO: Implementar validación de firma de notificación de Mercado Pago para seguridad
-            // if (!isValidNotificationSignature(request)) {
-            //     log.warn("Firma de notificación de Mercado Pago inválida para paymentId: {}", paymentId);
-            //     return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Firma de notificación inválida");
-            // }
-
             JsonNode pagoDetalhes = pagoService.obtenerPagoPorId(paymentId);
-            String status = pagoDetalhes.get("status").asText();
+            String status = pagoDetalhes.has("status") ? pagoDetalhes.get("status").asText() : "";
             String externalReference = pagoDetalhes.has("external_reference") ? pagoDetalhes.get("external_reference").asText() : null;
 
             if (externalReference == null) {
-                log.error("El pago {} de Mercado Pago no tiene 'external_reference'. No se puede asociar a una reserva.", paymentId);
+                log.error("El pago {} de Mercado Pago no tiene 'external_reference'.", paymentId);
                 return ResponseEntity.badRequest().body("Pago sin referencia externa.");
             }
 
-            // Mercado Pago usa external_reference como el ID de la preferencia.
-            // Necesitas buscar la reserva por su preferenceId.
-            Reserva reserva = reservaRepository.findByPreferenceId(externalReference);
+            Reserva reserva = null;
+            try {
+                Long rId = Long.parseLong(externalReference);
+                reserva = reservaRepository.findById(rId).orElse(null);
+            } catch (NumberFormatException ignored) {}
+
             if (reserva == null) {
-                log.warn("Notificación de pago {} para reserva con external_reference {} (preferenceId) no encontrada.", paymentId, externalReference);
-                return ResponseEntity.badRequest().body("Reserva no encontrada para external_reference (preferenceId): " + externalReference);
+                reserva = reservaRepository.findByPreferenceId(externalReference);
             }
 
-            log.info("Actualizando estado de reserva {} (preferenceId: {}) a: {}", reserva.getId(), externalReference, status);
-            switch (status) {
+            if (reserva == null) {
+                log.warn("Notificación de pago {} para reserva con external_reference {} no encontrada.", paymentId, externalReference);
+                return ResponseEntity.badRequest().body("Reserva no encontrada.");
+            }
+
+            // ─── CHEQUEO DE IDEMPOTENCIA ESTRICTA ──────────────────────────────────────────
+            // Si este paymentId ya fue procesado y la reserva está marcada como pagada, no reprocesar
+            if (paymentId.equals(reserva.getMercadoPagoPaymentId()) && Boolean.TRUE.equals(reserva.getPagada())) {
+                log.info("IDEMPOTENCIA: El pago {} ya fue procesado previamente para reserva #{}. Omitiendo duplicado.",
+                        paymentId, reserva.getId());
+                return ResponseEntity.ok("Pago ya procesado (idempotente).");
+            }
+
+            log.info("Actualizando estado de reserva #{} a: {}", reserva.getId(), status);
+            switch (status.toLowerCase()) {
                 case "approved":
                     reserva.setPagada(true);
-                    reserva.setEstado("pagada");
-                    reserva.setMetodoPago("MercadoPago"); // Mantener el casing consistente
+                    reserva.setFechaPago(LocalDateTime.now());
+                    reserva.setMetodoPago("MercadoPago");
                     reserva.setMercadoPagoPaymentId(paymentId);
-                    // Opcional: registrar fecha de pago
-                    // reserva.setFechaPago(new Date());
+                    reserva.setBloqueoTemporalHasta(null);
+
+                    if (pagoDetalhes.has("transaction_amount")) {
+                        BigDecimal montoMP = BigDecimal.valueOf(pagoDetalhes.get("transaction_amount").asDouble());
+                        reserva.setMontoPagado(montoMP);
+                        BigDecimal total = reserva.getMontoTotal() != null ? reserva.getMontoTotal() : reserva.getPrecio();
+                        BigDecimal saldo = total.subtract(montoMP);
+                        reserva.setSaldoPendiente(saldo.compareTo(BigDecimal.ZERO) > 0 ? saldo : BigDecimal.ZERO);
+                    }
+
+                    if (reserva.getSaldoPendiente() != null && reserva.getSaldoPendiente().compareTo(BigDecimal.ZERO) > 0) {
+                        reserva.setEstado(EstadoReserva.SENIADA.name());
+                    } else {
+                        reserva.setEstado(EstadoReserva.PAGADA_TOTAL.name());
+                    }
+
+                    reservaRepository.save(reserva);
+
+                    // Disparar PDF + Email de manera asíncrona mediante el pool administrado
+                    final Reserva reservaAprobada = reserva;
+                    CompletableFuture.runAsync(() -> {
+                        try {
+                            if (pdfGeneratorService != null && emailService != null) {
+                                ByteArrayInputStream pdfStream = pdfGeneratorService.generarPDFReserva(reservaAprobada);
+                                String emailDestino = reservaAprobada.getUserEmail() != null
+                                        ? reservaAprobada.getUserEmail()
+                                        : (reservaAprobada.getUsuario() != null ? reservaAprobada.getUsuario().getUsername() : null);
+                                if (emailDestino != null) {
+                                    emailService.enviarComprobanteConPDF(emailDestino, pdfStream, reservaAprobada);
+                                    log.info("✔ Comprobante PDF enviado a {} para reserva #{}", emailDestino, reservaAprobada.getId());
+                                }
+                            }
+                        } catch (Exception ex) {
+                            log.error("Error enviando comprobante PDF para reserva #{}: {}", reservaAprobada.getId(), ex.getMessage());
+                        }
+                    }, asyncEmailExecutor);
+
                     break;
+
                 case "pending":
-                    reserva.setPagada(false);
-                    reserva.setEstado("pendiente_pago_mp"); // O un estado más específico como "in_process"
-                    break;
-                case "rejected":
-                    reserva.setPagada(false);
-                    reserva.setEstado("rechazada_pago_mp");
-                    break;
                 case "in_process":
                     reserva.setPagada(false);
                     reserva.setEstado("pendiente_pago_mp");
+                    reservaRepository.save(reserva);
                     break;
-                case "in_mediation":
+
+                case "rejected":
+                case "cancelled":
                     reserva.setPagada(false);
-                    reserva.setEstado("en_mediacion_mp");
+                    reserva.setEstado("rechazada_pago_mp");
+                    reserva.setBloqueoTemporalHasta(null);
+                    reservaRepository.save(reserva);
                     break;
+
                 default:
-                    log.warn("Estado de pago desconocido recibido de Mercado Pago: {}", status);
-                    reserva.setEstado("desconocido_mp");
+                    log.info("Estado de pago no manejado: {}", status);
             }
-            // La lógica @PreUpdate en la entidad Reserva se encarga de ajustar 'estado' final.
-            reservaRepository.save(reserva);
-            log.info("Notificación procesada exitosamente para paymentId: {}", paymentId);
-            return ResponseEntity.ok("Notificación procesada");
+
+            return ResponseEntity.ok("Notificación procesada con éxito.");
 
         } catch (Exception e) {
-            log.error("Error al procesar la notificación de Mercado Pago", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error al procesar notificación");
+            log.error("Error al procesar notificación de Mercado Pago: {}", e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error al procesar notificación.");
         }
-    }
-
-    // Método dummy, DEBES IMPLEMENTAR LA VALIDACIÓN DE FIRMA REAL PARA PRODUCCIÓN
-    private boolean isValidNotificationSignature(HttpServletRequest request) {
-        // En un entorno de producción, DEBERÍAS implementar la validación de la firma
-        // de las notificaciones IPN de Mercado Pago para asegurarte de que provienen de MP.
-        // Ver documentación de MP para esto.
-        // Por ahora, se retorna true para permitir el procesamiento.
-        return true;
-    }
-
-    // Endpoints de redirección de Mercado Pago (frontend se encargará de redirigir a sus propias páginas)
-    // Estos endpoints solo loguean y responden. El frontend es quien lee los parámetros y decide la UI.
-    @GetMapping("/success")
-    public ResponseEntity<String> handleSuccess(@RequestParam Map<String, String> params) {
-        log.info("Redirección /pagos/success: {}", params);
-        // Aquí no necesitas hacer nada más, el frontend maneja la redirección final
-        return ResponseEntity.ok("Callback de éxito recibido en backend.");
-    }
-
-    @GetMapping("/failure")
-    public ResponseEntity<String> handleFailure(@RequestParam Map<String, String> params) {
-        log.warn("Redirección /pagos/failure: {}", params);
-        return ResponseEntity.ok("Callback de fallo recibido en backend.");
-    }
-
-    @GetMapping("/pending")
-    public ResponseEntity<String> handlePending(@RequestParam Map<String, String> params) {
-        log.info("Redirección /pagos/pending: {}", params);
-        return ResponseEntity.ok("Callback de pendiente recibido en backend.");
     }
 }

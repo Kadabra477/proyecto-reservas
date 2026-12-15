@@ -14,6 +14,7 @@ public class JwtResponse {
     private String username; // Este campo ahora es el email del usuario (login ID)
     private String nombreCompleto; // Nombre completo del usuario
     private String role;
+    private List<String> roles;
 
     // Constructor adaptado a los nuevos campos de User y RegisterRequest
     public JwtResponse(String token, Long id, String username, String nombreCompleto, String role) {
@@ -22,5 +23,15 @@ public class JwtResponse {
         this.username = username; // Ahora el username del JWT es el email
         this.nombreCompleto = nombreCompleto;
         this.role = role;
+        this.roles = List.of("ROLE_" + role);
+    }
+
+    public JwtResponse(String token, Long id, String username, String nombreCompleto, String role, List<String> roles) {
+        this.token = token;
+        this.id = id;
+        this.username = username;
+        this.nombreCompleto = nombreCompleto;
+        this.role = role;
+        this.roles = roles;
     }
 }

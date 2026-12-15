@@ -15,48 +15,53 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode; // Importar RoundingMode
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
 @Service
 public class MercadoPagoService {
 
-    @Value("${backend.url}")
+    @Value("${backend.url:http://localhost:8080}")
     private String backendUrl;
 
-    @Value("${frontend.url}")
+    @Value("${frontend.url:http://localhost:3000}")
     private String frontendUrl;
 
-    @Value("${mercadopago.notification.url}")
+    @Value("${mercadopago.notification.url:}")
     private String notificationUrl;
 
-    @Value("${frontend.url.success}")
+    @Value("${frontend.url.success:http://localhost:3000/pago-exitoso}")
     private String frontendSuccessUrl;
 
-    @Value("${frontend.url.failure}")
+    @Value("${frontend.url.failure:http://localhost:3000/pago-fallido}")
     private String frontendFailureUrl;
 
-    @Value("${frontend.url.pending}")
+    @Value("${frontend.url.pending:http://localhost:3000/pago-pendiente}")
     private String frontendPendingUrl;
-
 
     private static final Logger log = LoggerFactory.getLogger(MercadoPagoService.class);
 
-    @Value("${MERCADO_PAGO_ACCESS_TOKEN}")
+    @Value("${mercadopago.access-token:${MERCADO_PAGO_ACCESS_TOKEN:}}")
     private String accessToken;
 
     @PostConstruct
     public void init() {
         log.info("Configurando Mercado Pago SDK...");
-        if (accessToken == null || accessToken.isBlank()) {
-            log.error("MERCADO_PAGO_ACCESS_TOKEN no está configurado. Abortando inicialización de Mercado Pago.");
-            throw new IllegalStateException("MERCADO_PAGO_ACCESS_TOKEN no está configurado. Abortando...");
+        if (accessToken != null && !accessToken.isBlank() && !accessToken.contains("0000000000000000")) {
+            MercadoPagoConfig.setAccessToken(accessToken);
+            log.info("Mercado Pago SDK configurado exitosamente.");
+        } else {
+            log.warn("Mercado Pago Access Token no configurado o es de prueba. Las operaciones con Mercado Pago requerirán MERCADO_PAGO_ACCESS_TOKEN.");
         }
-        MercadoPagoConfig.setAccessToken(accessToken);
     }
 
     public String crearPreferencia(Long reservaId, String pagador, BigDecimal monto) throws MPException, MPApiException {
+        if (accessToken == null || accessToken.isBlank() || accessToken.contains("0000000000000000")) {
+            log.error("No se puede crear preferencia de pago: Mercado Pago Access Token no está configurado.");
+            throw new IllegalStateException("Mercado Pago no está configurado en el servidor.");
+        }
+
         PreferenceClient client = new PreferenceClient();
 
         // 1. Validar y redondear el monto antes de usarlo
@@ -66,21 +71,19 @@ public class MercadoPagoService {
         }
         monto = monto.setScale(2, RoundingMode.HALF_UP);
 
-
-        // 2. Construir el Item de la reserva.
-        // Aseguramos que el título siempre sea un String no nulo.
+        // 2. Construir el Item de la reserva
         String itemTitle = "Reserva de cancha";
         if (reservaId != null) {
             itemTitle += " #" + reservaId;
         } else {
-            itemTitle += " (ID desconocido)"; // Fallback si reservaId fuera nulo por alguna razón
+            itemTitle += " (ID desconocido)";
         }
 
         PreferenceItemRequest item = PreferenceItemRequest.builder()
-                .id(String.valueOf(reservaId != null ? reservaId : 0)) // Asegurar que el ID no sea nulo, aunque ya se valida antes
-                .title(itemTitle) // Usar el título construido
-                .description("Reserva realizada por " + (pagador != null ? pagador : "Invitado")) // Asegurar que la descripción no sea nula
-                .quantity(Integer.valueOf(1))
+                .id(String.valueOf(reservaId != null ? reservaId : 0))
+                .title(itemTitle)
+                .description("Reserva realizada por " + (pagador != null ? pagador : "Invitado DondeJuego"))
+                .quantity(1)
                 .unitPrice(monto)
                 .currencyId("ARS")
                 .build();
@@ -95,13 +98,23 @@ public class MercadoPagoService {
                 .pending(frontendPendingUrl)
                 .build();
 
-        PreferenceRequest preferenceRequest = PreferenceRequest.builder()
+        PreferenceRequest.PreferenceRequestBuilder requestBuilder = PreferenceRequest.builder()
                 .items(items)
                 .backUrls(backUrls)
-                .autoReturn("approved")
-                .notificationUrl(notificationUrl)
-                .externalReference(String.valueOf(reservaId != null ? reservaId : "unknown_reserva")) // Asegurar externalReference no nulo
-                .build();
+                .externalReference(String.valueOf(reservaId != null ? reservaId : "unknown_reserva"));
+
+        // NOTA TÉCNICA: Mercado Pago RECHAZA la preferencia con error 400 si auto_return se especifica
+        // con URLs http://localhost. Solo se agrega si es una URL pública segura (https).
+        if (frontendSuccessUrl != null && frontendSuccessUrl.startsWith("https://")) {
+            requestBuilder.autoReturn("approved");
+        }
+
+        // Mercado Pago también rechaza notification_url si es localhost o IP privada.
+        if (notificationUrl != null && notificationUrl.startsWith("https://")) {
+            requestBuilder.notificationUrl(notificationUrl);
+        }
+
+        PreferenceRequest preferenceRequest = requestBuilder.build();
 
         try {
             Preference preference = client.create(preferenceRequest);

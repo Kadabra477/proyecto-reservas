@@ -4,9 +4,25 @@ import com.example.reservafutbol.DTO.PerfilDTO;
 import com.example.reservafutbol.Modelo.ERole; // Mantenido si se usa en otras partes
 import com.example.reservafutbol.Modelo.Role; // Mantenido si se usa en otras partes
 import com.example.reservafutbol.Modelo.User;
+import com.example.reservafutbol.Repositorio.AvisoPartidoRepositorio;
+import com.example.reservafutbol.Repositorio.ComplejoRepositorio;
+import com.example.reservafutbol.Repositorio.CreditoJugadorRepositorio;
+import com.example.reservafutbol.Repositorio.CuponDescuentoRepositorio;
+import com.example.reservafutbol.Repositorio.EquipoTorneoRepositorio;
+import com.example.reservafutbol.Repositorio.ListaEsperaRepositorio;
+import com.example.reservafutbol.Repositorio.PartidoTorneoRepositorio;
+import com.example.reservafutbol.Repositorio.ProductoCantinaRepositorio;
+import com.example.reservafutbol.Repositorio.ReservaRepositorio;
+import com.example.reservafutbol.Repositorio.RoleRepositorio;
+import com.example.reservafutbol.Repositorio.TorneoRepositorio;
+import com.example.reservafutbol.Repositorio.TurnoCajaRepositorio;
+import com.example.reservafutbol.Repositorio.TurnoFijoRepositorio;
+import com.example.reservafutbol.Repositorio.UsuarioRepositorio;
+import com.example.reservafutbol.Repositorio.VentaCantinaRepositorio;
+import com.example.reservafutbol.Servicio.EmailService;
+import com.example.reservafutbol.Servicio.S3StorageService;
 import com.example.reservafutbol.Servicio.UsuarioServicio;
-import com.example.reservafutbol.Servicio.S3StorageService; // Aún lo necesitamos para Complejo, pero no para Perfil
-import com.example.reservafutbol.Repositorio.RoleRepositorio; // Mantenido si es necesaria para otras partes
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +30,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile; // Mantenido si se usa para otros uploads (ej. Complejo)
+import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,8 +54,56 @@ public class UsuarioControlador {
     @Autowired
     private S3StorageService s3StorageService; // Inyectado porque lo usas en el controlador de Complejos
 
-    @Autowired(required = false) // 'required = false' para evitar errores si no se encuentra en el contexto
-    private RoleRepositorio roleRepositorio; // Puede ser eliminado si solo lo usaba el método duplicado
+    @Autowired(required = false)
+    private EmailService emailService;
+
+    @Autowired(required = false)
+    private RoleRepositorio roleRepositorio;
+
+    @Autowired(required = false)
+    private ComplejoRepositorio complejoRepositorio;
+
+    @Autowired(required = false)
+    private ReservaRepositorio reservaRepositorio;
+
+    @Autowired(required = false)
+    private TurnoFijoRepositorio turnoFijoRepositorio;
+
+    @Autowired(required = false)
+    private UsuarioRepositorio usuarioRepositorio;
+
+    @Autowired(required = false)
+    private AvisoPartidoRepositorio avisoPartidoRepositorio;
+
+    @Autowired(required = false)
+    private VentaCantinaRepositorio ventaCantinaRepositorio;
+
+    @Autowired(required = false)
+    private ProductoCantinaRepositorio productoCantinaRepositorio;
+
+    @Autowired(required = false)
+    private EquipoTorneoRepositorio equipoTorneoRepositorio;
+
+    @Autowired(required = false)
+    private TorneoRepositorio torneoRepositorio;
+
+    @Autowired(required = false)
+    private PartidoTorneoRepositorio partidoTorneoRepositorio;
+
+    @Autowired(required = false)
+    private CreditoJugadorRepositorio creditoJugadorRepositorio;
+
+    @Autowired(required = false)
+    private ListaEsperaRepositorio listaEsperaRepositorio;
+
+    @Autowired(required = false)
+    private CuponDescuentoRepositorio cuponDescuentoRepositorio;
+
+    @Autowired(required = false)
+    private TurnoCajaRepositorio turnoCajaRepositorio;
+
+    @Value("${app.security.allow-db-reset:false}")
+    private boolean allowDbReset;
 
     @GetMapping("/me")
     public ResponseEntity<?> obtenerPerfil(Authentication auth) {
@@ -63,6 +128,7 @@ public class UsuarioControlador {
         }
 
         PerfilDTO perfilDTO = new PerfilDTO(
+                user.getId(),
                 user.getNombreCompleto(),
                 nombre,
                 apellido,
@@ -70,7 +136,10 @@ public class UsuarioControlador {
                 user.getEdad(),
                 user.getBio(),
                 user.getUsername(),
-                // ¡Campo 'profilePictureUrl' ELIMINADO de la construcción del DTO!
+                user.getTelefono(),
+                user.getDni(),
+                user.getPosicionHabitual(),
+                user.getAvatarUrl(),
                 roles
         );
 
@@ -90,7 +159,11 @@ public class UsuarioControlador {
                 perfilDTO.getNombreCompleto(),
                 perfilDTO.getUbicacion(),
                 perfilDTO.getEdad(),
-                perfilDTO.getBio()
+                perfilDTO.getBio(),
+                perfilDTO.getTelefono(),
+                perfilDTO.getDni(),
+                perfilDTO.getPosicionHabitual(),
+                perfilDTO.getAvatarUrl()
         );
 
         return ResponseEntity.ok("Perfil actualizado correctamente.");
@@ -119,6 +192,30 @@ public class UsuarioControlador {
         }
     }
 
+    @PutMapping("/admin/users/{userId}/toggle-status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> toggleUserStatus(@PathVariable Long userId) {
+        log.info("PUT /api/users/admin/users/{}/toggle-status por admin.", userId);
+        Optional<User> uOpt = usuarioServicio.findById(userId);
+        if (uOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Usuario no encontrado"));
+        }
+        boolean nowEnabled = usuarioServicio.toggleUserStatus(userId);
+        User u = uOpt.get();
+        if (emailService != null) {
+            try {
+                emailService.sendAccountStatusNotification(u.getUsername(), u.getNombreCompleto(), nowEnabled);
+            } catch (Exception ex) {
+                log.warn("No se pudo notificar cambio de estado por email: {}", ex.getMessage());
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+            "id", userId,
+            "enabled", nowEnabled,
+            "message", nowEnabled ? "Cuenta de usuario activada con éxito." : "Cuenta de usuario suspendida."
+        ));
+    }
+
     // 🆕 NUEVO ENDPOINT PARA ACTUALIZAR ROLES 🆕
     @PutMapping("/{userId}/roles")
     @PreAuthorize("hasRole('ADMIN')")
@@ -141,6 +238,69 @@ public class UsuarioControlador {
             log.error("Error inesperado al actualizar roles:", e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error al procesar la solicitud.");
         }
+    }
+
+    @PostMapping("/admin/reset-database")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public ResponseEntity<?> resetDatabase() {
+        if (!allowDbReset) {
+            log.warn("Intento de reset de base de datos denegado: app.security.allow-db-reset está deshabilitado.");
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                "status", "error",
+                "message", "La función de restablecimiento de base de datos está desactivada en la configuración del servidor por seguridad."
+            ));
+        }
+
+        log.warn("=== RESET DE BASE DE DATOS INICIADO POR ADMIN ===");
+        if (creditoJugadorRepositorio != null) creditoJugadorRepositorio.deleteAll();
+        if (listaEsperaRepositorio != null) listaEsperaRepositorio.deleteAll();
+        if (cuponDescuentoRepositorio != null) cuponDescuentoRepositorio.deleteAll();
+        if (turnoCajaRepositorio != null) turnoCajaRepositorio.deleteAll();
+        if (partidoTorneoRepositorio != null) partidoTorneoRepositorio.deleteAll();
+        if (avisoPartidoRepositorio != null) {
+            avisoPartidoRepositorio.deleteAll();
+        }
+        if (ventaCantinaRepositorio != null) {
+            ventaCantinaRepositorio.deleteAll();
+        }
+        if (productoCantinaRepositorio != null) {
+            productoCantinaRepositorio.deleteAll();
+        }
+        if (equipoTorneoRepositorio != null) {
+            equipoTorneoRepositorio.deleteAll();
+        }
+        if (torneoRepositorio != null) {
+            torneoRepositorio.deleteAll();
+        }
+        if (reservaRepositorio != null) {
+            reservaRepositorio.deleteAll();
+            log.info("Todas las reservas eliminadas.");
+        }
+        if (turnoFijoRepositorio != null) {
+            turnoFijoRepositorio.deleteAll();
+            log.info("Todos los turnos fijos eliminados.");
+        }
+        if (complejoRepositorio != null) {
+            complejoRepositorio.deleteAll();
+            log.info("Todos los complejos eliminados.");
+        }
+        if (usuarioRepositorio != null) {
+            List<User> allUsers = usuarioRepositorio.findAll();
+            int eliminados = 0;
+            for (User u : allUsers) {
+                String uname = u.getUsername() != null ? u.getUsername().toLowerCase().trim() : "";
+                if (!uname.equals("admin@dondejuego.ar") && !uname.contains("hernandimichele")) {
+                    usuarioRepositorio.delete(u);
+                    eliminados++;
+                }
+            }
+            log.info("Usuarios de prueba eliminados: {}. Conservados: admin@dondejuego.ar y hernandimichele.", eliminados);
+        }
+        return ResponseEntity.ok(Map.of(
+            "status", "success",
+            "message", "Base de datos reseteada con éxito. Solo se conservaron la cuenta de admin y la cuenta de hernandimichele."
+        ));
     }
 
     private Optional<User> obtenerUsuarioAutenticado(Authentication auth) {

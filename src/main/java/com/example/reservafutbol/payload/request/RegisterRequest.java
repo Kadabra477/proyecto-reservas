@@ -22,9 +22,22 @@ public class RegisterRequest {
     @NotBlank(message = "El nombre completo es obligatorio")
     private String nombreCompleto; // Nombre completo para mostrar en el perfil
 
+    // Rol solicitado ('ROLE_COMPLEX_OWNER' o 'ROLE_USER')
+    private String rol;
+    private String nombreComplejo;
+
     // Campos opcionales para el perfil (se mantienen)
     private String ubicacion;
     private Integer edad;
     private String telefono;
+    private String dni;
+    private String posicionHabitual;
     private String bio;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("posicion")
+    public void setPosicionAlias(String posicion) {
+        if ((this.posicionHabitual == null || this.posicionHabitual.isBlank()) && posicion != null) {
+            this.posicionHabitual = posicion;
+        }
+    }
 }

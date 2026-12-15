@@ -1,13 +1,13 @@
 package com.example.reservafutbol.Servicio;
 
 import com.example.reservafutbol.Modelo.Reserva;
-import com.example.reservafutbol.Modelo.Complejo; // Importar Complejo
-import com.example.reservafutbol.Modelo.User; // Importar User
+import com.example.reservafutbol.Modelo.Complejo;
+import com.example.reservafutbol.Modelo.User;
 import com.itextpdf.text.*;
 import com.itextpdf.text.pdf.PdfPCell;
 import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
-import com.itextpdf.text.pdf.BaseFont; // Importar BaseFont
+import com.itextpdf.text.pdf.BaseFont;
 import com.itextpdf.text.pdf.draw.LineSeparator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,10 +16,11 @@ import org.springframework.stereotype.Service;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
-import java.time.LocalDateTime; // Para LocalDateTime.now()
+import java.time.LocalDateTime;
 import java.util.Locale;
 
 @Service
@@ -27,275 +28,342 @@ public class PdfGeneratorService {
 
     private static final Logger log = LoggerFactory.getLogger(PdfGeneratorService.class);
 
-    // Definir la zona horaria de Argentina
+    // ─── Zona horaria Argentina ────────────────────────────────────────
     private static final ZoneId ARGENTINA_ZONE_ID = ZoneId.of("America/Argentina/Buenos_Aires");
 
+    // ─── Paleta de colores DondeJuego ─────────────────────────────────
+    private static final BaseColor COLOR_PRIMARY      = new BaseColor(22, 163, 74);    // #16a34a verde
+    private static final BaseColor COLOR_PRIMARY_DARK = new BaseColor(15, 118, 54);    // #0f7636 verde oscuro
+    private static final BaseColor COLOR_DARK         = new BaseColor(15, 23, 42);     // #0f172a slate oscuro
+    private static final BaseColor COLOR_ACCENT       = new BaseColor(74, 222, 128);   // #4ade80 verde claro
+    private static final BaseColor COLOR_MUTED        = new BaseColor(100, 116, 139);  // #64748b slate
+    private static final BaseColor COLOR_TEXT         = new BaseColor(30, 41, 59);     // #1e293b slate dark
+    private static final BaseColor COLOR_BG_SECTION   = new BaseColor(240, 253, 244);  // #f0fdf4 verde muy claro
+    private static final BaseColor COLOR_BG_HEADER    = new BaseColor(15, 23, 42);     // #0f172a
+    private static final BaseColor COLOR_LINE         = new BaseColor(209, 250, 229);  // #d1fae5
+    private static final BaseColor COLOR_WARNING_BG   = new BaseColor(255, 247, 237);  // #fff7ed
+    private static final BaseColor COLOR_WARNING_TEXT = new BaseColor(154, 52, 18);    // #9a3412
+    private static final BaseColor COLOR_SUCCESS_BG   = new BaseColor(240, 253, 244);  // #f0fdf4
+    private static final BaseColor COLOR_SUCCESS_TEXT = new BaseColor(20, 83, 45);     // #14532d
+
     public ByteArrayInputStream generarPDFReserva(Reserva reserva) throws DocumentException, IOException {
-        log.info("Generando PDF para Reserva ID: {}", reserva.getId());
-        Document doc = new Document(PageSize.A4, 50, 50, 50, 50); // Márgenes
+        log.info("Generando PDF DondeJuego para Reserva ID: {}", reserva.getId());
+
+        Document doc = new Document(PageSize.A4, 50, 50, 50, 50);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         try {
-            PdfWriter writer = PdfWriter.getInstance(doc, out);
+            PdfWriter.getInstance(doc, out);
             doc.open();
 
-            // --- Definición de Fuentes y Colores ---
-            BaseColor primaryColor = new BaseColor(46, 116, 181); // Azul primario
-            BaseColor primaryDarkColor = new BaseColor(30, 80, 130); // Azul oscuro
-            BaseColor darkTextColor = new BaseColor(51, 51, 51);
-            BaseColor lightTextColor = new BaseColor(102, 102, 102);
-            BaseColor lineColor = new BaseColor(200, 200, 200);
-            BaseColor headerBgColor = new BaseColor(240, 240, 240); // Color para fondo de encabezado
+            // ─── Fuentes ────────────────────────────────────────────────
+            BaseFont bfBold   = BaseFont.createFont(BaseFont.HELVETICA_BOLD, BaseFont.WINANSI, BaseFont.EMBEDDED);
+            BaseFont bfNormal = BaseFont.createFont(BaseFont.HELVETICA, BaseFont.WINANSI, BaseFont.EMBEDDED);
 
-            // Asegurarse de que las fuentes estén disponibles. HELVETICA es una fuente estándar.
-            BaseFont bfHelveticaBold = BaseFont.createFont(BaseFont.HELVETICA_BOLD, BaseFont.WINANSI, BaseFont.EMBEDDED);
-            // CORREGIDO: BaseBaseFont a BaseFont
-            BaseFont bfHelvetica = BaseFont.createFont(BaseFont.HELVETICA, BaseFont.WINANSI, BaseFont.EMBEDDED);
+            Font fontLogo         = new Font(bfBold,   28, Font.NORMAL, COLOR_ACCENT);
+            Font fontLogoSub      = new Font(bfNormal, 10, Font.NORMAL, COLOR_MUTED);
+            Font fontMainTitle    = new Font(bfBold,   20, Font.NORMAL, COLOR_TEXT);
+            Font fontSectionTitle = new Font(bfBold,   13, Font.NORMAL, COLOR_PRIMARY_DARK);
+            Font fontLabel        = new Font(bfBold,   10, Font.NORMAL, COLOR_TEXT);
+            Font fontValue        = new Font(bfNormal, 10, Font.NORMAL, COLOR_TEXT);
+            Font fontMuted        = new Font(bfNormal,  9, Font.ITALIC, COLOR_MUTED);
+            Font fontAmountLabel  = new Font(bfBold,   14, Font.NORMAL, BaseColor.WHITE);
+            Font fontAmountValue  = new Font(bfBold,   24, Font.NORMAL, BaseColor.WHITE);
+            Font fontWarning      = new Font(bfBold,   10, Font.NORMAL, COLOR_WARNING_TEXT);
+            Font fontSuccess      = new Font(bfBold,   10, Font.NORMAL, COLOR_SUCCESS_TEXT);
+            Font fontSmall        = new Font(bfNormal,  8, Font.ITALIC, COLOR_MUTED);
 
-            Font logoTextFont = new Font(bfHelveticaBold, 28, Font.NORMAL, primaryColor);
-            Font mainTitleFont = new Font(bfHelveticaBold, 22, Font.NORMAL, darkTextColor);
-            Font sectionTitleFont = new Font(bfHelveticaBold, 14, Font.NORMAL, primaryDarkColor);
-            Font headerFooterFont = new Font(bfHelvetica, 9, Font.ITALIC, lightTextColor);
-            Font labelFont = new Font(bfHelveticaBold, 10, Font.NORMAL, darkTextColor);
-            Font valueFont = new Font(bfHelvetica, 10, Font.NORMAL, BaseColor.BLACK);
-            Font totalAmountLabelFont = new Font(bfHelveticaBold, 16, Font.NORMAL, darkTextColor);
-            Font totalAmountValueFont = new Font(bfHelveticaBold, 18, Font.NORMAL, primaryColor);
-            Font importantNoteFont = new Font(bfHelveticaBold, 10, Font.NORMAL, BaseColor.RED);
-            Font smallInfoFont = new Font(bfHelvetica, 8, Font.ITALIC, lightTextColor);
-
-            // --- Encabezado del documento ---
+            // ─── ENCABEZADO (fondo oscuro DondeJuego) ───────────────────
             PdfPTable headerTable = new PdfPTable(1);
             headerTable.setWidthPercentage(100);
-            headerTable.setSpacingAfter(10f);
+            headerTable.setSpacingAfter(12f);
 
             PdfPCell headerCell = new PdfPCell();
             headerCell.setBorder(Rectangle.NO_BORDER);
-            headerCell.setPadding(10f);
-            headerCell.setBackgroundColor(headerBgColor);
+            headerCell.setPadding(16f);
+            headerCell.setBackgroundColor(COLOR_BG_HEADER);
+            headerCell.setHorizontalAlignment(Element.ALIGN_CENTER);
 
-            Paragraph logoParagraph = new Paragraph("¿DÓNDE JUEGO?", logoTextFont);
-            logoParagraph.setAlignment(Element.ALIGN_CENTER);
-            headerCell.addElement(logoParagraph);
+            Paragraph logoP = new Paragraph("⚽ DondeJuego", fontLogo);
+            logoP.setAlignment(Element.ALIGN_CENTER);
+            headerCell.addElement(logoP);
 
-            Paragraph titleParagraph = new Paragraph("Comprobante de Reserva", mainTitleFont);
-            titleParagraph.setAlignment(Element.ALIGN_CENTER);
-            headerCell.addElement(titleParagraph);
+            Paragraph logoSubP = new Paragraph("La plataforma argentina de reservas deportivas", fontLogoSub);
+            logoSubP.setAlignment(Element.ALIGN_CENTER);
+            headerCell.addElement(logoSubP);
+
+            Paragraph titleP = new Paragraph("Comprobante de Reserva", fontMainTitle);
+            titleP.setAlignment(Element.ALIGN_CENTER);
+            titleP.setSpacingBefore(10f);
+            headerCell.addElement(titleP);
 
             headerTable.addCell(headerCell);
             doc.add(headerTable);
 
-            // CORREGIDO: Usar LineSeparator directamente
-            LineSeparator separator = new LineSeparator(); // Nueva instancia para evitar conflictos
-            separator.setLineColor(lineColor);
-            separator.setLineWidth(0.5f);
-            doc.add(separator);
-            doc.add(new Paragraph("\n\n"));
+            // ─── Separador verde ────────────────────────────────────────
+            LineSeparator sep = new LineSeparator();
+            sep.setLineColor(COLOR_PRIMARY);
+            sep.setLineWidth(2f);
+            doc.add(sep);
+            doc.add(new Paragraph("\n"));
 
+            // ─── Formateadores ──────────────────────────────────────────
+            DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy 'a las' HH:mm 'hs'");
+            NumberFormat currencyFmt  = NumberFormat.getCurrencyInstance(new Locale("es", "AR"));
 
-            // --- Formateadores ---
-            DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy 'a las' HH:mm 'hs'");
-            NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(new Locale("es", "AR"));
-
-            // --- Obtener datos de entidades relacionadas (para evitar LazyInit si no se hizo en service) ---
             Complejo complejo = reserva.getComplejo();
             User usuario = reserva.getUsuario();
 
-
-            // --- Sección de Datos de la Reserva ---
-            doc.add(new Paragraph("Detalles de la Reserva", sectionTitleFont));
+            // ─── SECCIÓN: Datos de la Reserva ───────────────────────────
+            addSectionTitle(doc, "📋  Detalles de la Reserva", fontSectionTitle, COLOR_BG_SECTION, COLOR_PRIMARY);
             doc.add(new Paragraph("\n"));
 
-            PdfPTable tablaDetalles = new PdfPTable(2);
-            tablaDetalles.setWidthPercentage(100);
-            tablaDetalles.setWidths(new float[]{1.5f, 3f});
-            tablaDetalles.setSpacingBefore(5f);
-            tablaDetalles.getDefaultCell().setBorder(Rectangle.NO_BORDER);
-            tablaDetalles.getDefaultCell().setPadding(4f);
-
-            addKeyValueRow(tablaDetalles, "ID Reserva:", String.valueOf(reserva.getId()), labelFont, valueFont);
-            addKeyValueRow(tablaDetalles, "Complejo:", complejo != null ? complejo.getNombre() : "N/A", labelFont, valueFont);
-            addKeyValueRow(tablaDetalles, "Tipo de Cancha:", reserva.getTipoCanchaReservada() != null ? reserva.getTipoCanchaReservada() : "N/A", labelFont, valueFont);
-            addKeyValueRow(tablaDetalles, "Cancha Asignada:", reserva.getNombreCanchaAsignada() != null ? reserva.getNombreCanchaAsignada() : "PENDIENTE", labelFont, valueFont);
-
+            PdfPTable tReserva = buildTable(2, new float[]{1.8f, 3f});
+            addRow(tReserva, "ID Reserva:", "#" + reserva.getId(), fontLabel, fontValue);
+            addRow(tReserva, "Complejo:", complejo != null ? complejo.getNombre() : "N/A", fontLabel, fontValue);
+            addRow(tReserva, "Tipo de Cancha:", reserva.getTipoCanchaReservada() != null ? reserva.getTipoCanchaReservada() : "N/A", fontLabel, fontValue);
+            addRow(tReserva, "Cancha Asignada:", reserva.getNombreCanchaAsignada() != null ? reserva.getNombreCanchaAsignada() : "Pendiente de asignación", fontLabel, fontValue);
             if (complejo != null) {
-                addKeyValueRow(tablaDetalles, "Ubicación Complejo:", complejo.getUbicacion() != null ? complejo.getUbicacion() : "N/A", labelFont, valueFont);
-                addKeyValueRow(tablaDetalles, "Teléfono Complejo:", complejo.getTelefono() != null ? complejo.getTelefono() : "N/A", labelFont, valueFont);
+                addRow(tReserva, "Ubicación:", complejo.getUbicacion() != null ? complejo.getUbicacion() : "N/A", fontLabel, fontValue);
+                addRow(tReserva, "Tel. Complejo:", complejo.getTelefono() != null ? complejo.getTelefono() : "N/A", fontLabel, fontValue);
             }
-
             if (reserva.getFechaHora() != null) {
-                addKeyValueRow(tablaDetalles, "Fecha y Hora:", reserva.getFechaHora().atZone(ARGENTINA_ZONE_ID).format(dateFormatter), labelFont, valueFont);
-            } else {
-                addKeyValueRow(tablaDetalles, "Fecha y Hora:", "N/A", labelFont, valueFont);
+                addRow(tReserva, "Fecha y Hora:", reserva.getFechaHora().atZone(ARGENTINA_ZONE_ID).format(dateFmt), fontLabel, fontValue);
             }
-            doc.add(tablaDetalles);
+            doc.add(tReserva);
 
             doc.add(new Paragraph("\n"));
-            doc.add(separator); // CORREGIDO: Usar LineSeparator directamente
-            doc.add(new Paragraph("\n\n"));
+            addLineSep(doc, COLOR_LINE);
 
-            // --- Sección de Datos del Cliente ---
-            doc.add(new Paragraph("Datos del Cliente", sectionTitleFont));
+            // ─── SECCIÓN: Datos del Cliente ──────────────────────────────
+            doc.add(new Paragraph("\n"));
+            addSectionTitle(doc, "👤  Datos del Cliente", fontSectionTitle, COLOR_BG_SECTION, COLOR_PRIMARY);
             doc.add(new Paragraph("\n"));
 
-            PdfPTable tablaCliente = new PdfPTable(2);
-            tablaCliente.setWidthPercentage(100);
-            tablaCliente.setWidths(new float[]{1.5f, 3f});
-            tablaCliente.setSpacingBefore(5f);
-            tablaCliente.getDefaultCell().setBorder(Rectangle.NO_BORDER);
-            tablaCliente.getDefaultCell().setPadding(4f);
-
-            addKeyValueRow(tablaCliente, "Nombre Cliente:", reserva.getCliente() != null ? reserva.getCliente() : "N/A", labelFont, valueFont);
-            addKeyValueRow(tablaCliente, "DNI:", reserva.getDni() != null ? reserva.getDni() : "N/A", labelFont, valueFont);
-            addKeyValueRow(tablaCliente, "Email Cliente:", usuario != null && usuario.getUsername() != null ? usuario.getUsername() : reserva.getUserEmail(), labelFont, valueFont);
-            addKeyValueRow(tablaCliente, "Teléfono Cliente:", reserva.getTelefono() != null ? reserva.getTelefono() : "N/A", labelFont, valueFont);
-            doc.add(tablaCliente);
+            PdfPTable tCliente = buildTable(2, new float[]{1.8f, 3f});
+            addRow(tCliente, "Nombre:", reserva.getCliente() != null ? reserva.getCliente() : "N/A", fontLabel, fontValue);
+            addRow(tCliente, "DNI:", reserva.getDni() != null ? reserva.getDni() : "N/A", fontLabel, fontValue);
+            String emailCliente = (usuario != null && usuario.getUsername() != null)
+                    ? usuario.getUsername() : (reserva.getUserEmail() != null ? reserva.getUserEmail() : "N/A");
+            addRow(tCliente, "Email:", emailCliente, fontLabel, fontValue);
+            addRow(tCliente, "Teléfono:", reserva.getTelefono() != null ? reserva.getTelefono() : "N/A", fontLabel, fontValue);
+            doc.add(tCliente);
 
             doc.add(new Paragraph("\n"));
-            doc.add(separator); // CORREGIDO: Usar LineSeparator directamente
-            doc.add(new Paragraph("\n\n"));
+            addLineSep(doc, COLOR_LINE);
 
-            // --- Sección de Información de Pago ---
-            doc.add(new Paragraph("Información de Pago", sectionTitleFont));
+            // ─── SECCIÓN: Información de Pago ───────────────────────────
+            doc.add(new Paragraph("\n"));
+            addSectionTitle(doc, "💳  Información de Pago", fontSectionTitle, COLOR_BG_SECTION, COLOR_PRIMARY);
             doc.add(new Paragraph("\n"));
 
-            PdfPTable tablaPago = new PdfPTable(2);
-            tablaPago.setWidthPercentage(100);
-            tablaPago.setWidths(new float[]{1.5f, 3f});
-            tablaPago.setSpacingBefore(5f);
-            tablaPago.getDefaultCell().setBorder(Rectangle.NO_BORDER);
-            tablaPago.getDefaultCell().setPadding(4f);
+            String estadoTexto = resolverTextoEstado(reserva);
+            String metodoTexto = reserva.getMetodoPago() != null ? reserva.getMetodoPago().toUpperCase() : "No especificado";
+            String tipoCobroTexto = "SENA".equalsIgnoreCase(reserva.getTipoCobro()) ? "Seña online" : "Pago Total";
 
-            String estadoTexto;
-            if (Boolean.TRUE.equals(reserva.getPagada())) {
-                estadoTexto = "Pagada";
-            } else if ("pendiente_pago_efectivo".equalsIgnoreCase(reserva.getEstado())) {
-                estadoTexto = "Pendiente de Pago (Efectivo)";
-            } else if ("pendiente_pago_mp".equalsIgnoreCase(reserva.getEstado())) {
-                estadoTexto = "Pendiente de Pago (Mercado Pago)";
-            } else if ("cancelada".equalsIgnoreCase(reserva.getEstado())) {
-                estadoTexto = "Cancelada";
-            } else if ("rechazada_pago_mp".equalsIgnoreCase(reserva.getEstado())) {
-                estadoTexto = "Rechazada (Mercado Pago)";
-            }
-            else {
-                estadoTexto = "Pendiente";
-            }
-
-            addKeyValueRow(tablaPago, "Estado de Pago:", estadoTexto, labelFont, valueFont);
-            addKeyValueRow(tablaPago, "Método Seleccionado:", reserva.getMetodoPago() != null ? reserva.getMetodoPago().toUpperCase() : "No especificado", labelFont, valueFont);
-
+            PdfPTable tPago = buildTable(2, new float[]{1.8f, 3f});
+            addRow(tPago, "Estado:", estadoTexto, fontLabel, fontValue);
+            addRow(tPago, "Modalidad:", tipoCobroTexto, fontLabel, fontValue);
+            addRow(tPago, "Método de Pago:", metodoTexto, fontLabel, fontValue);
             if (reserva.getMercadoPagoPaymentId() != null && !reserva.getMercadoPagoPaymentId().isEmpty()) {
-                addKeyValueRow(tablaPago, "ID Transacción MP:", reserva.getMercadoPagoPaymentId(), labelFont, valueFont);
+                addRow(tPago, "ID Transacción MP:", reserva.getMercadoPagoPaymentId(), fontLabel, fontValue);
             }
             if (reserva.getFechaPago() != null) {
-                addKeyValueRow(tablaPago, "Fecha de Pago:", reserva.getFechaPago().atZone(ARGENTINA_ZONE_ID).format(dateFormatter), labelFont, valueFont);
+                addRow(tPago, "Fecha de Pago:", reserva.getFechaPago().atZone(ARGENTINA_ZONE_ID).format(dateFmt), fontLabel, fontValue);
             }
-            doc.add(tablaPago);
+            doc.add(tPago);
 
             doc.add(new Paragraph("\n"));
-            doc.add(separator); // CORREGIDO: Usar LineSeparator directamente
-            doc.add(new Paragraph("\n\n"));
 
+            // ─── CUADRO DE MONTOS (resaltado verde) ─────────────────────
+            BigDecimal montoTotal  = resolverTotal(reserva);
+            BigDecimal montoPagado = reserva.getMontoPagado() != null ? reserva.getMontoPagado() : BigDecimal.ZERO;
+            BigDecimal saldo       = reserva.getSaldoPendiente() != null ? reserva.getSaldoPendiente() : BigDecimal.ZERO;
 
-            // --- Monto Total (resaltado y centrado) ---
-            PdfPTable tablaMontoTotal = new PdfPTable(1);
-            tablaMontoTotal.setWidthPercentage(100);
-            tablaMontoTotal.setSpacingBefore(10f);
-            tablaMontoTotal.setSpacingAfter(20f);
+            PdfPTable tMontos = new PdfPTable(1);
+            tMontos.setWidthPercentage(100);
+            tMontos.setSpacingBefore(8f);
+            tMontos.setSpacingAfter(8f);
 
-            PdfPCell totalCell = new PdfPCell();
-            totalCell.setBorder(Rectangle.NO_BORDER);
-            totalCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-            totalCell.setPadding(8f);
+            PdfPCell montoCell = new PdfPCell();
+            montoCell.setBackgroundColor(COLOR_PRIMARY);
+            montoCell.setBorder(Rectangle.NO_BORDER);
+            montoCell.setPadding(16f);
+            montoCell.setHorizontalAlignment(Element.ALIGN_CENTER);
 
-            Paragraph totalLabel = new Paragraph("Monto Total:", totalAmountLabelFont);
-            totalLabel.setAlignment(Element.ALIGN_CENTER);
-            totalCell.addElement(totalLabel);
+            Paragraph montoLabelP = new Paragraph("MONTO TOTAL DE LA RESERVA", fontAmountLabel);
+            montoLabelP.setAlignment(Element.ALIGN_CENTER);
+            montoCell.addElement(montoLabelP);
 
-            Paragraph totalValue = new Paragraph(reserva.getPrecio() != null ? currencyFormatter.format(reserva.getPrecio()) : "N/A", totalAmountValueFont);
-            totalValue.setAlignment(Element.ALIGN_CENTER);
-            totalCell.addElement(totalValue);
+            Paragraph montoValueP = new Paragraph(montoTotal != null ? currencyFmt.format(montoTotal) : "N/A", fontAmountValue);
+            montoValueP.setAlignment(Element.ALIGN_CENTER);
+            montoCell.addElement(montoValueP);
 
-            tablaMontoTotal.addCell(totalCell);
-            doc.add(tablaMontoTotal);
+            tMontos.addCell(montoCell);
+            doc.add(tMontos);
 
-            doc.add(new Paragraph("\n"));
-            doc.add(separator); // CORREGIDO: Usar LineSeparator directamente
-            doc.add(new Paragraph("\n\n"));
-
-
-            // --- Instrucciones/Notas Importantes según el estado ---
-            if (Boolean.TRUE.equals(reserva.getPagada())) {
-                Paragraph paidNote = new Paragraph("¡Gracias por tu reserva y pago! Tu cancha está confirmada.", new Font(bfHelveticaBold, 10, Font.NORMAL, new BaseColor(40, 167, 69)));
-                paidNote.setAlignment(Element.ALIGN_CENTER);
-                doc.add(paidNote);
-            } else if ("pendiente_pago_efectivo".equalsIgnoreCase(reserva.getEstado())) {
-                Paragraph efectivoNote = new Paragraph("Tu reserva ha sido creada y está PENDIENTE DE PAGO.", importantNoteFont);
-                efectivoNote.setAlignment(Element.ALIGN_CENTER);
-                doc.add(efectivoNote);
-                doc.add(new Paragraph("\n"));
-                Paragraph instruccionEfectivo = new Paragraph("Instrucciones: Por favor, abona el monto total (" + (reserva.getPrecio() != null ? currencyFormatter.format(reserva.getPrecio()) : "N/A") + ") directamente en el complejo ANTES de usar la cancha. Tu reserva está sujeta a confirmación de pago.", smallInfoFont);
-                instruccionEfectivo.setAlignment(Element.ALIGN_CENTER);
-                doc.add(instruccionEfectivo);
-            } else if ("pendiente_pago_mp".equalsIgnoreCase(reserva.getEstado())) {
-                Paragraph mpNote = new Paragraph("Tu reserva está PENDIENTE DE PAGO en Mercado Pago.", importantNoteFont);
-                mpNote.setAlignment(Element.ALIGN_CENTER);
-                doc.add(mpNote);
-                doc.add(new Paragraph("\n"));
-                Paragraph instruccionMp = new Paragraph("Instrucciones: Por favor, completa el pago a través del enlace de Mercado Pago proporcionado en tu dashboard o correo electrónico. Tu reserva no estará confirmada hasta recibir el pago.", smallInfoFont);
-                instruccionMp.setAlignment(Element.ALIGN_CENTER);
-                doc.add(instruccionMp);
-            } else if ("rechazada_pago_mp".equalsIgnoreCase(reserva.getEstado())) {
-                Paragraph rejectedNote = new Paragraph("AVISO: El pago de tu reserva fue RECHAZADO por Mercado Pago. Tu reserva no está confirmada.", importantNoteFont);
-                rejectedNote.setAlignment(Element.ALIGN_CENTER);
-                doc.add(rejectedNote);
-            } else if ("cancelada".equalsIgnoreCase(reserva.getEstado())) {
-                Paragraph cancelledNote = new Paragraph("Esta reserva ha sido CANCELADA.", importantNoteFont);
-                cancelledNote.setAlignment(Element.ALIGN_CENTER);
-                doc.add(cancelledNote);
-            } else {
-                Paragraph genericNote = new Paragraph("Esta reserva está pendiente de confirmación. Revisa el estado en tu dashboard.", importantNoteFont);
-                genericNote.setAlignment(Element.ALIGN_CENTER);
-                doc.add(genericNote);
+            // ─── Desglose Seña/Saldo ─────────────────────────────────────
+            if (montoPagado.compareTo(BigDecimal.ZERO) > 0) {
+                PdfPTable tDesglose = buildTable(2, new float[]{2f, 2f});
+                addRow(tDesglose, "✅ Ya abonado online:", currencyFmt.format(montoPagado), fontLabel, fontValue);
+                if (saldo.compareTo(BigDecimal.ZERO) > 0) {
+                    addRow(tDesglose, "⏳ Saldo pendiente en cancha:", currencyFmt.format(saldo), fontLabel, fontValue);
+                }
+                doc.add(tDesglose);
             }
 
             doc.add(new Paragraph("\n"));
-            Paragraph finalImportantNote = new Paragraph("IMPORTANTE: Deberás presentar este comprobante (impreso o digital) al llegar al complejo.", importantNoteFont); // Usar otra variable para no conflictuar
-            finalImportantNote.setAlignment(Element.ALIGN_CENTER);
-            doc.add(finalImportantNote);
+            addLineSep(doc, COLOR_LINE);
+            doc.add(new Paragraph("\n"));
 
-            // --- Pie de página (Número de página y fecha de generación) ---
-            doc.add(new Paragraph("\n\n\n")); // Espacio para el pie de página
+            // ─── NOTA SEGÚN ESTADO ───────────────────────────────────────
+            addNotaEstado(doc, reserva, saldo, currencyFmt, fontSuccess, fontWarning, fontSmall, COLOR_SUCCESS_BG, COLOR_WARNING_BG);
 
-            // Usa LocalDateTime.now(ARGENTINA_ZONE_ID) para la hora de generación del PDF
-            Paragraph footer = new Paragraph("Comprobante generado el " + LocalDateTime.now(ARGENTINA_ZONE_ID).format(dateFormatter) + " | ID de Reserva: " + reserva.getId(), headerFooterFont);
-            footer.setAlignment(Element.ALIGN_CENTER);
-            doc.add(footer);
+            doc.add(new Paragraph("\n\n"));
 
-            log.info("Contenido del PDF generado para Reserva ID: {}", reserva.getId());
+            // ─── PIE DE PÁGINA ───────────────────────────────────────────
+            addLineSep(doc, COLOR_LINE);
+            doc.add(new Paragraph("\n"));
+
+            Paragraph footer1 = new Paragraph("IMPORTANTE: Presentá este comprobante (impreso o digital) al llegar al complejo.", fontWarning);
+            footer1.setAlignment(Element.ALIGN_CENTER);
+            doc.add(footer1);
+
+            doc.add(new Paragraph("\n"));
+
+            Paragraph footer2 = new Paragraph(
+                    "Comprobante generado el " + LocalDateTime.now(ARGENTINA_ZONE_ID).format(dateFmt)
+                    + "   |   Reserva #" + reserva.getId()
+                    + "   |   DondeJuego © " + java.time.Year.now().getValue(),
+                    fontMuted);
+            footer2.setAlignment(Element.ALIGN_CENTER);
+            doc.add(footer2);
+
+            log.info("PDF DondeJuego generado correctamente para Reserva ID: {}", reserva.getId());
 
         } catch (DocumentException e) {
-            log.error("Error de iTextPDF al generar PDF para reserva ID {}: {}", reserva.getId(), e.getMessage(), e);
+            log.error("Error iTextPDF para reserva ID {}: {}", reserva.getId(), e.getMessage(), e);
             throw e;
         } finally {
-            if (doc.isOpen()) {
-                doc.close();
-            }
+            if (doc.isOpen()) doc.close();
         }
 
         return new ByteArrayInputStream(out.toByteArray());
     }
 
-    // Método helper para añadir filas clave-valor a la tabla con fuentes específicas
-    private void addKeyValueRow(PdfPTable table, String label, String value, Font labelFont, Font valueFont) {
-        PdfPCell labelCell = new PdfPCell(new Phrase(label, labelFont));
-        labelCell.setBorder(Rectangle.NO_BORDER);
-        labelCell.setPadding(4f);
-        table.addCell(labelCell);
+    // ─── HELPERS PRIVADOS ─────────────────────────────────────────────────
 
-        PdfPCell valueCell = new PdfPCell(new Phrase(value, valueFont));
-        valueCell.setBorder(Rectangle.NO_BORDER);
-        valueCell.setPadding(4f);
-        table.addCell(valueCell);
+    private PdfPTable buildTable(int cols, float[] widths) throws DocumentException {
+        PdfPTable t = new PdfPTable(cols);
+        t.setWidthPercentage(100);
+        t.setWidths(widths);
+        t.setSpacingBefore(4f);
+        t.getDefaultCell().setBorder(Rectangle.NO_BORDER);
+        t.getDefaultCell().setPadding(5f);
+        return t;
+    }
+
+    private void addRow(PdfPTable table, String label, String value, Font labelFont, Font valueFont) {
+        PdfPCell lc = new PdfPCell(new Phrase(label, labelFont));
+        lc.setBorder(Rectangle.BOTTOM);
+        lc.setBorderColor(new BaseColor(226, 232, 240));
+        lc.setBorderWidth(0.5f);
+        lc.setPadding(6f);
+        table.addCell(lc);
+
+        PdfPCell vc = new PdfPCell(new Phrase(value, valueFont));
+        vc.setBorder(Rectangle.BOTTOM);
+        vc.setBorderColor(new BaseColor(226, 232, 240));
+        vc.setBorderWidth(0.5f);
+        vc.setPadding(6f);
+        table.addCell(vc);
+    }
+
+    private void addSectionTitle(Document doc, String title, Font font, BaseColor bgColor, BaseColor borderColor) throws DocumentException {
+        PdfPTable t = new PdfPTable(1);
+        t.setWidthPercentage(100);
+        t.setSpacingBefore(8f);
+        t.setSpacingAfter(4f);
+
+        PdfPCell cell = new PdfPCell(new Phrase(title, font));
+        cell.setBackgroundColor(bgColor);
+        cell.setBorderColorLeft(borderColor);
+        cell.setBorderWidthLeft(4f);
+        cell.setBorderWidthBottom(0f);
+        cell.setBorderWidthTop(0f);
+        cell.setBorderWidthRight(0f);
+        cell.setPadding(10f);
+        t.addCell(cell);
+        doc.add(t);
+    }
+
+    private void addLineSep(Document doc, BaseColor color) throws DocumentException {
+        LineSeparator sep = new LineSeparator();
+        sep.setLineColor(color);
+        sep.setLineWidth(0.75f);
+        doc.add(sep);
+    }
+
+    private BigDecimal resolverTotal(Reserva reserva) {
+        if (reserva.getMontoTotal() != null) return reserva.getMontoTotal();
+        return reserva.getPrecio();
+    }
+
+    private String resolverTextoEstado(Reserva reserva) {
+        if (Boolean.TRUE.equals(reserva.getPagada())) {
+            if (reserva.getSaldoPendiente() != null && reserva.getSaldoPendiente().compareTo(BigDecimal.ZERO) > 0) {
+                return "Señada (saldo pendiente en cancha)";
+            }
+            return "Pagada Totalmente";
+        }
+        String estado = reserva.getEstado();
+        if (estado == null) return "Pendiente";
+        return switch (estado.toLowerCase()) {
+            case "pendiente_pago_efectivo"         -> "Pendiente de pago (Efectivo en cancha)";
+            case "pendiente_pago_mp"               -> "Pendiente de pago (Mercado Pago)";
+            case "pendiente_verificacion_transferencia" -> "Esperando verificación de transferencia";
+            case "cancelada"                       -> "Cancelada";
+            case "rechazada_pago_mp"               -> "Pago rechazado (Mercado Pago)";
+            case "seniada"                         -> "Señada — saldo pendiente en cancha";
+            case "pagada_total"                    -> "Pagada Totalmente";
+            case "confirmada"                      -> "Confirmada";
+            default                                -> "Pendiente";
+        };
+    }
+
+    private void addNotaEstado(Document doc, Reserva reserva, BigDecimal saldo,
+                               NumberFormat fmt, Font fontOk, Font fontWarn, Font fontSmall,
+                               BaseColor bgOk, BaseColor bgWarn) throws DocumentException {
+        String estado = reserva.getEstado() != null ? reserva.getEstado().toLowerCase() : "pendiente";
+
+        if (Boolean.TRUE.equals(reserva.getPagada()) && (saldo == null || saldo.compareTo(BigDecimal.ZERO) == 0)) {
+            addColoredNote(doc, "✅  ¡Gracias por tu reserva y pago! Tu cancha está 100% confirmada. ¡A jugar!", fontOk, bgOk);
+        } else if ("seniada".equals(estado) || (Boolean.TRUE.equals(reserva.getPagada()) && saldo != null && saldo.compareTo(BigDecimal.ZERO) > 0)) {
+            addColoredNote(doc, "✅  Tu seña fue confirmada. Recordá llevar " + fmt.format(saldo) + " para el saldo restante.", fontOk, bgOk);
+        } else if ("pendiente_verificacion_transferencia".equals(estado)) {
+            addColoredNote(doc, "⏳  Transferencia pendiente de verificación. El complejo confirmará en breve.", fontWarn, bgWarn);
+        } else if ("pendiente_pago_efectivo".equals(estado)) {
+            addColoredNote(doc, "⚠️  Reserva pendiente. Abonás el total (" + (fmt.format(resolverTotal(reserva))) + ") al ingresar al complejo.", fontWarn, bgWarn);
+        } else if ("pendiente_pago_mp".equals(estado)) {
+            addColoredNote(doc, "⚠️  Pago pendiente en Mercado Pago. Tu turno no está confirmado hasta recibir el pago.", fontWarn, bgWarn);
+        } else if ("cancelada".equals(estado)) {
+            addColoredNote(doc, "❌  Esta reserva ha sido cancelada.", fontWarn, bgWarn);
+        } else {
+            addColoredNote(doc, "ℹ️  Esta reserva está pendiente de confirmación. Revisá el estado en tu dashboard.", fontSmall, bgWarn);
+        }
+    }
+
+    private void addColoredNote(Document doc, String text, Font font, BaseColor bg) throws DocumentException {
+        PdfPTable t = new PdfPTable(1);
+        t.setWidthPercentage(100);
+        t.setSpacingBefore(6f);
+
+        PdfPCell cell = new PdfPCell(new Phrase(text, font));
+        cell.setBackgroundColor(bg);
+        cell.setBorder(Rectangle.NO_BORDER);
+        cell.setPadding(12f);
+        cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+        t.addCell(cell);
+        doc.add(t);
     }
 }

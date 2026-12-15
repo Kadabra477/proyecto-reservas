@@ -51,10 +51,10 @@ public class SecurityConfig {
     @Autowired
     private UsuarioServicio usuarioServicio;
 
-    @Value("${frontend.url}")
+    @Value("${frontend.url:http://localhost:3000}")
     private String frontendUrl;
 
-    @Value("${BACKEND_URL}")
+    @Value("${backend.url:http://localhost:8080}")
     private String backendUrlBase;
 
     public SecurityConfig(JWTUtil jwtUtil, UsuarioServicio usuarioServicio) {
@@ -75,51 +75,77 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(handler -> handler.authenticationEntryPoint((request, response, authException) -> {
-                    log.warn("Unauthorized access to '{}': {}", request.getRequestURI(), authException.getMessage());
+                    log.warn("Acceso no autorizado a '{}': {}", request.getRequestURI(), authException.getMessage());
+                    // Responder SIEMPRE con JSON 401 en endpoints de la API
+                    String uri = request.getRequestURI();
                     String accept = request.getHeader("Accept");
-                    if (accept != null && accept.contains("application/json")) {
+                    if (uri.startsWith("/api/") || (accept != null && accept.contains("application/json"))) {
                         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                        response.setContentType("application/json");
-                        response.getWriter().write("{\"error\": \"No autorizado\", \"message\": \"" + authException.getMessage() + "\"}");
+                        response.setContentType("application/json;charset=UTF-8");
+                        response.getWriter().write("{\"status\": 401, \"error\": \"Unauthorized\", \"message\": \"" + authException.getMessage() + "\"}");
                     } else {
                         response.sendRedirect(frontendUrl + "/login?unauthorized=true");
                     }
                 }))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
-                                "/", "/index.html", "/static/**", "/favicon.ico", "/manifest.json",
+                                "/", "/index.html", "/static/**", "/uploads/**", "/favicon.ico", "/manifest.json",
                                 "/logo192.png", "/logo512.png",
                                 "/api/auth/**", "/oauth2/**", "/login/oauth2/code/google",
-                                "/api/pagos/ipn", "/api/pagos/notificacion",
+                                "/api/pagos/**",
                                 "/error", "/error-404"
                         ).permitAll()
 
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+
                         .requestMatchers(HttpMethod.GET, "/api/complejos", "/api/complejos/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/reservas/disponibilidad-por-tipo").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/canchas", "/api/canchas/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/torneos", "/api/torneos/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/torneos/*/equipos").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/cupones/validar").permitAll()
+                        .requestMatchers("/api/cupones/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers(HttpMethod.POST, "/api/lista-espera").permitAll()
+                        .requestMatchers("/api/lista-espera/mis-alertas").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/lista-espera/**").authenticated()
+                        .requestMatchers("/api/lista-espera/complejo/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/creditos/complejo/*/otorgar").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/creditos/**").authenticated()
+                        .requestMatchers("/api/caja-turnos/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers(HttpMethod.GET, "/api/partidos-comunitarios", "/api/partidos-comunitarios/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/partidos-comunitarios/**").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/partidos-comunitarios/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/disponibilidad-por-tipo", "/api/reservas/grilla", "/api/reservas/consulta-telefono").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/reservas/crear", "/api/reservas/{id}/comprobante-transferencia").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/complejos/crear-wizard").permitAll()
+                        .requestMatchers("/api/turnos-fijos/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/cantina/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
 
-                        .requestMatchers("/api/complejos/mis-complejos").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-                        .requestMatchers(HttpMethod.POST, "/api/complejos").hasRole("ADMIN")
+                        .requestMatchers("/api/complejos/mis-complejos").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers(HttpMethod.POST, "/api/complejos").hasAnyRole("ADMIN", "COMPLEX_OWNER")
                         .requestMatchers(HttpMethod.PUT, "/api/complejos/**").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-                        .requestMatchers(HttpMethod.DELETE, "/api/complejos/**").hasAnyRole("ADMIN", "COMPLEX_OWNER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/complejos/**").hasRole("ADMIN")
 
-                        .requestMatchers("/api/reservas/crear").authenticated()
                         .requestMatchers("/api/reservas/usuario").authenticated()
 
-                        .requestMatchers("/api/reservas/admin/todas").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-                        .requestMatchers("/api/reservas/{id}").hasAnyRole("ADMIN", "COMPLEX_OWNER", "USER")
-                        .requestMatchers("/api/reservas/{id}/pdf-comprobante").hasAnyRole("ADMIN", "COMPLEX_OWNER", "USER")
-                        .requestMatchers("/api/reservas/{id}/confirmar").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-                        .requestMatchers("/api/reservas/{id}/marcar-pagada").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-                        .requestMatchers("/api/reservas/{id}/equipos").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-                        .requestMatchers(HttpMethod.DELETE, "/api/reservas/{id}").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-                        .requestMatchers(HttpMethod.GET, "/api/reservas/complejo/**").hasAnyRole("ADMIN", "COMPLEX_OWNER")
-
-                        .requestMatchers("/api/pagos/crear-preferencia/**").authenticated()
+                        .requestMatchers("/api/reservas/admin/todas").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/reservas/{id}").authenticated()
+                        .requestMatchers("/api/reservas/{id}/pdf-comprobante").authenticated()
+                        .requestMatchers("/api/reservas/{id}/aprobar-transferencia").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/reservas/{id}/rechazar-transferencia").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/reservas/{id}/registrar-cobro-caja").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/reservas/{id}/confirmar").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/reservas/{id}/marcar-pagada").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/reservas/{id}/equipos").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers("/api/reservas/suspender-por-lluvia").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers(HttpMethod.DELETE, "/api/reservas/{id}").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/complejo/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
 
                         .requestMatchers("/api/users/me").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/users/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/users/me/profile-picture").authenticated()
+                        .requestMatchers("/api/users/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/users").hasRole("ADMIN")
+                        .requestMatchers("/api/users/**").hasRole("ADMIN")
 
                         .requestMatchers("/api/estadisticas/admin").hasAnyRole("ADMIN", "COMPLEX_OWNER")
 
@@ -127,23 +153,31 @@ public class SecurityConfig {
                 )
                 .addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class)
                 .oauth2Login(oauth2 -> oauth2
-                        .successHandler(oAuth2AuthenticationSuccessHandler()) // CORREGIDO: se usa el bean directamente
+                        .successHandler(oAuth2AuthenticationSuccessHandler())
                         .failureHandler((request, response, exception) -> {
                             log.error("OAuth2 authentication failure: {}", exception.getMessage());
                             response.sendRedirect(frontendUrl + "/login?error=oauth_failed");
                         })
                 );
 
-        log.info("SecurityFilterChain configured.");
+        log.info("SecurityFilterChain configured successfully.");
         return http.build();
     }
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of(frontendUrl, backendUrlBase, "http://localhost:3000"));
+        config.setAllowedOriginPatterns(List.of(
+                "http://localhost:*",
+                "http://127.0.0.1:*",
+                "http://192.168.*:*",
+                "http://10.*:*",
+                frontendUrl != null ? frontendUrl : "http://localhost:3000",
+                backendUrlBase != null ? backendUrlBase : "http://localhost:8080"
+        ));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "Origin"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"));
+        config.setExposedHeaders(List.of("Authorization", "Content-Disposition"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -165,14 +199,11 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    // AÑADIDO: Método oAuth2AuthenticationSuccessHandler como bean
-    // Dependencias se inyectan automáticamente en el método
     @Bean
     public AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler() {
         return (request, response, authentication) -> {
             log.info("OAuth2 authentication success handler triggered.");
 
-            // Inyectar dependencias manualmente en este contexto
             PasswordEncoder localPasswordEncoder = new BCryptPasswordEncoder();
 
             if (authentication.getPrincipal() instanceof DefaultOAuth2User oauthUser) {
@@ -197,7 +228,7 @@ public class SecurityConfig {
                         user = new User();
                         user.setUsername(email);
                         user.setNombreCompleto(nombreCompleto != null ? nombreCompleto : email);
-                        user.setPassword(localPasswordEncoder.encode("oauth2user_default_password"));
+                        user.setPassword(localPasswordEncoder.encode(java.util.UUID.randomUUID().toString()));
                         user.setEnabled(true);
                         user.setCompletoPerfil(true);
                         user = usuarioServicio.registerOAuth2User(user);
@@ -213,6 +244,8 @@ public class SecurityConfig {
                         mainRole = ERole.ROLE_ADMIN.name().replace("ROLE_", "");
                     } else if (rolesList.contains(ERole.ROLE_COMPLEX_OWNER.name())) {
                         mainRole = ERole.ROLE_COMPLEX_OWNER.name().replace("ROLE_", "");
+                    } else if (rolesList.contains(ERole.ROLE_CLUB_STAFF.name())) {
+                        mainRole = ERole.ROLE_CLUB_STAFF.name().replace("ROLE_", "");
                     }
 
                     String token = jwtUtil.generateTokenFromUser(user);
@@ -222,6 +255,7 @@ public class SecurityConfig {
                     targetUrl += "&name=" + URLEncoder.encode(user.getNombreCompleto(), StandardCharsets.UTF_8);
                     targetUrl += "&username=" + URLEncoder.encode(user.getUsername(), StandardCharsets.UTF_8);
                     targetUrl += "&role=" + URLEncoder.encode(mainRole, StandardCharsets.UTF_8);
+                    targetUrl += "&userId=" + URLEncoder.encode(String.valueOf(user.getId()), StandardCharsets.UTF_8);
 
                     log.info("Redirecting OAuth2 user to frontend URL: {}", targetUrl);
                     response.sendRedirect(targetUrl);

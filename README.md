@@ -1,656 +1,131 @@
-# Sistema de Reservas de Complejos Deportivos 🏟️
+# DondeJuego — Backend REST API (Spring Boot 3.4.4 / Java 17+)
 
-Una solución Full-Stack para la gestión eficiente de turnos y predios deportivos, desarrollada con **Java, Spring Boot y React**.
+API REST **stateless**, multi-tenant y transaccional de **DondeJuego**, plataforma integral para la gestión operativa, financiera, comunitaria y reservas en tiempo real de complejos deportivos (Fútbol 5/7/9/11, Pádel, Tenis y Multideporte).
 
-El sistema permite gestionar complejos deportivos, canchas, usuarios y reservas, ofreciendo una plataforma para consultar disponibilidad y realizar reservas de espacios deportivos.
+- **Repositorio Frontend (React 18 SPA):** [`Kadabra477/proyecto-reservas-frontend`](https://github.com/Kadabra477/proyecto-reservas-frontend)
+- **Variante académica NoSQL (MongoDB 8.0):** [`Kadabra477/reservas-deportivas-nosql`](https://github.com/Kadabra477/reservas-deportivas-nosql)
 
-# 📌 1. Definición del Dominio del Problema
+---
 
-## Descripción del proyecto
+## Arquitectura y Stack Tecnológico
 
-El proyecto consiste en una plataforma web destinada a la **gestión y reserva de canchas y espacios deportivos**.
+| Capa / Tecnología | Versión / Artefacto Verificado | Función Principal |
+| :--- | :--- | :--- |
+| **Framework Backend** | Spring Boot `3.4.4` (Java `17+`) | Núcleo REST, DI, `@Scheduled`, validación Jakarta y Tomcat embebido |
+| **Seguridad** | Spring Security + `jjwt` `0.12.5` + OAuth2 Client | Autenticación **JWT HMAC-SHA256** (24h), BCrypt, Google OAuth2 y control anti-IDOR |
+| **Persistencia SQL** | Spring Data JPA / Hibernate `6.6.11` | **16 entidades `@Entity`** en 3FN y **15 repositorios `JpaRepository`** (`open-in-view=false`) |
+| **Base de Datos** | PostgreSQL `15/16` (Prod) + H2 `2.3.232` (Dev/Test) | Soporte dual con fallback local `./data/reservas_db` en `MODE=PostgreSQL` |
+| **Pagos Online** | Mercado Pago `sdk-java` `2.2.0` | Preferencias Checkout Pro (seña/total) y conciliación Webhook IPN |
+| **Documentos & Media** | iText `5.5.13.3` + AWS SDK S3 `1.12.723` + Thumbnailator `0.4.14` | Comprobantes PDF descargables y carga multimedia S3 con fallback `./uploads/` |
+| **Notificaciones** | Spring Mail + SendGrid SMTP (`3000 ms` timeout) | Alta, confirmación, cancelación, alerta de espera y recordatorio 2h antes |
+| **OpenAPI Docs** | `springdoc-openapi-starter-webmvc-ui` `2.3.0` | Documentación interactiva en `/swagger-ui.html` |
 
-El sistema permite a los usuarios consultar los complejos deportivos disponibles, visualizar las canchas ofrecidas, conocer sus precios y servicios, consultar los horarios disponibles y realizar reservas.
+---
 
-Además, el sistema contempla la administración de la información relacionada con los complejos deportivos y las reservas realizadas.
+## Capacidades y Módulos Implementados
 
-El proyecto está desarrollado bajo una arquitectura Full-Stack:
+1. **Motor de Reservas, Grilla y Tarifas Dinámicas:**
+   - Grillas dinámicas de `60` o `90` minutos descontando reservas confirmadas, abonos semanales recurrentes (`TurnoFijo`) y bloqueos temporales vigentes.
+   - Bloqueo atómico de **10 minutos** durante checkout online con liberación automática cada 5 minutos (`BloqueoTemporalService` `@Scheduled(cron = "0 */5 * * * *")`).
+   - Cálculo tarifario exacto con `BigDecimal`: Tarifa Normal, **Horario Pico**, **Horario Valle** (`descuentoHorarioVallePct`), **Cupones** (`CuponDescuento`), **Adicionales** (`Alquiler de Pelota`, etc.) y **Billetera de Créditos** FIFO por complejo (`CreditoJugador`).
+   - Máquina de estados finita `EstadoReserva` (15 estados) blindada mediante callback `@PrePersist / @PreUpdate`.
+2. **Operación en Recepción, Caja Ciega y Cantina POS:**
+   - Turnos de caja por operario (`TurnoCaja`) con apertura, registro de cobros parciales/saldos y **Arqueo Ciego** calculando `efectivoEsperado` vs `efectivoDeclaradoCierre` (`diferencia`).
+   - Catálogo de kiosco e insumos (`ProductoCantina`), control de stock e imputación directa de ventas (`VentaCantina`) a un turno activo (`A_LA_CUENTA_TURNO`).
+   - Verificación y aprobación/rechazo de comprobantes de transferencia bancaria y **Suspensión Masiva por Lluvia** acreditando saldo a favor automático por predio.
+3. **Comunidad, Torneos y Fidelización:**
+   - Publicación y cierre de convocatorias **“Me Falta 1”** (`AvisoPartido`), **Lista de Espera** inteligente con notificación automática por email al liberarse un horario (`ListaEsperaTurno`), y gestión de **Torneos** con inscripción pública de equipos, generación algorítmica de **Fixture Round-Robin** (incluyendo fecha libre/bye) y tabla de posiciones recalculada transaccionalmente.
+
+---
+
+## Seguridad y Aislamiento Multi-Tenant (RBAC + Anti-IDOR)
+
+- **Roles (`ERole`):** `ROLE_USER` (Jugador), `ROLE_CLUB_STAFF` (Recepción / Staff asignado a un único `complejoAsignadoId`), `ROLE_COMPLEX_OWNER` (Dueño de uno o más predios) y `ROLE_ADMIN` (Administrador Global).
+- **Guardia Centralizada (`ComplejoAccessUtil`):** Valida propiedad (`complejo.propietario.id`) o asignación de staff (`complejoAsignadoId`) en cada endpoint de gestión (reservas, cantina, caja, cupones, torneos, turnos fijos y lluvia), devolviendo `HTTP 403 Forbidden` ante intentos horizontales (anti-IDOR).
+- **Anti-Enumeración y Fuerza Bruta:** `/api/auth/login` responde con mensaje neutro uniforme (`"Correo electrónico o contraseña inválidos."` — HTTP `401`) sin filtrar rol ni existencia de cuenta, protegido por `LoginRateLimiterService` (bloqueo temporal de 10 minutos tras 5 fallos consecutivos).
+
+---
+
+## Estructura de Paquetes (`com.example.reservafutbol`)
 
 ```text
-┌─────────────────────────┐
-│       React.js          │
-│        Frontend         │
-└────────────┬────────────┘
-             │
-             │ HTTP / REST
-             ▼
-┌─────────────────────────┐
-│      Spring Boot        │
-│       Backend           │
-│         Java            │
-└────────────┬────────────┘
-             │
-             ▼
-┌─────────────────────────┐
-│       Persistencia      │
-│                         │
-│ PostgreSQL / MongoDB    │
-└─────────────────────────┘
+src/main/java/com/example/reservafutbol/
+├── Configuracion/   # SecurityConfig, JWTUtil, JWTAuthenticationFilter, DataSeeder, DotenvLoader, GlobalExceptionHandler, WebConfig, SwaggerConfig
+├── Controlador/     # 14 APIs REST (92 endpoints mapeados)
+├── DTO/             # 5 contratos DTO tipados (ReservaDTO, ReservaDetalleDTO, PerfilDTO, PagoDTO, AsignarRolesRequest)
+├── Modelo/          # 16 entidades @Entity + enums ERole y EstadoReserva
+├── Repositorio/     # 15 interfaces JpaRepository con @EntityGraph y JPQL de concurrencia
+├── Servicio/        # 20 servicios transaccionales e integradores
+└── payload/         # 11 request/response payloads con validación Jakarta (@Valid)
 ```
 
-Para la implementación actual se utiliza PostgreSQL. Sin embargo, para el Proyecto Final Integrador se plantea una alternativa de persistencia utilizando **MongoDB**, con el objetivo de analizar cómo se podría representar el dominio mediante documentos.
+### Resumen de Controladores REST (14 Controladores · 92 Endpoints)
+
+| Controlador | Ruta Base | Responsabilidad Principal |
+| :--- | :--- | :--- |
+| `AuthController` | `/api/auth` | Login neutro, registro, 2FA, reset password, validación JWT y activación Admin |
+| `ComplejoControlador` | `/api/complejos` | Catálogo público, búsqueda por deporte/slug, Wizard 5 pasos, layout 3D y config Pico/Valle |
+| `ReservaControlador` | `/api/reservas` | Grilla, creación online/manual, PDF iText, transferencias, cobros en caja, lluvia y consulta |
+| `PagoController` | `/api/pagos` | Creación de preferencia Mercado Pago Checkout Pro y Webhook IPN (`/notificacion`, `/webhook`) |
+| `TurnoFijoControlador` | `/api/turnos-fijos` | Abonos recurrentes semanales por complejo |
+| `TurnoCajaControlador` | `/api/caja-turnos` | Apertura/cierre con Arqueo Ciego e historial de caja |
+| `CantinaControlador` | `/api/cantina` | CRUD productos/stock e historial/registro de ventas POS |
+| `CuponDescuentoControlador` | `/api/cupones` | Validación pública y administración de cupones promocionales |
+| `CreditoJugadorControlador` | `/api/creditos` | Consulta de billetera a favor y otorgamiento manual |
+| `ListaEsperaControlador` | `/api/lista-espera` | Anotación a franjas completas y consulta de alertas |
+| `AvisoPartidoControlador` | `/api/partidos-comunitarios` | Convocatorias abiertas “Me Falta 1” y cierre autorizado |
+| `TorneoControlador` | `/api/torneos` | Campeonatos, equipos, Round-Robin fixture, carga de resultados y tabla de posiciones |
+| `EstadisticasControlador` | `/api/estadisticas` | Analíticas BI de ocupación, ingresos y demanda (`ADMIN` / `COMPLEX_OWNER`) |
+| `UsuarioControlador` | `/api/users` | Perfil `/me` y administración global de cuentas/roles |
 
 ---
 
-## Problema que busca resolver
+## Puesta en Marcha Local (Desarrollo y Pruebas)
 
-La gestión de reservas de complejos deportivos puede realizarse mediante llamadas telefónicas, mensajes o sistemas que no permiten consultar fácilmente la disponibilidad de las canchas.
+### Requisitos
+- **Java JDK 17+** (compilado y probado en JDK 26)
+- **Apache Maven 3.9+**
 
-Esto puede generar problemas como:
-
-* Dificultad para conocer los horarios disponibles.
-* Posibilidad de superposición de reservas.
-* Falta de información centralizada.
-* Dificultad para administrar las canchas.
-* Falta de un historial organizado de reservas.
-* Mayor tiempo necesario para gestionar un turno.
-
-El sistema busca centralizar este proceso mediante una plataforma web que permita consultar la oferta deportiva y realizar reservas de manera sencilla.
-
----
-
-## Rol de la base de datos
-
-La base de datos cumple un papel fundamental dentro de la aplicación, ya que permite almacenar y recuperar la información necesaria para el funcionamiento del sistema.
-
-Entre los principales datos se encuentran:
-
-* Usuarios.
-* Complejos deportivos.
-* Canchas.
-* Reservas.
-* Horarios.
-* Precios.
-* Servicios y características de las instalaciones.
-
-En el modelo NoSQL propuesto, MongoDB permitirá representar esta información mediante **colecciones y documentos**, adaptando la estructura de los datos a los patrones de acceso de la aplicación.
-
----
-
-# 📚 2. Modelado Conceptual Orientado a Documentos
-
-Para el modelo MongoDB se proponen las siguientes colecciones principales:
-
-```text
-usuarios
-complejos
-canchas
-reservas
-```
-
-La propuesta se diseñó teniendo en cuenta principalmente cómo la aplicación consultará y utilizará los datos.
-
----
-
-# 👤 2.1 Colección `usuarios`
-
-La colección `usuarios` almacenará la información de las personas que utilizan la plataforma.
-
-### Documento de ejemplo
-
-```json
-{
-  "_id": "usuario_001",
-  "nombre": "Juan",
-  "apellido": "Pérez",
-  "email": "juanperez@email.com",
-  "telefono": "2615555555",
-  "rol": "CLIENTE"
-}
-```
-
-### Campos principales
-
-| Campo      | Tipo   | Descripción                     |
-| ---------- | ------ | ------------------------------- |
-| `_id`      | String | Identificador único del usuario |
-| `nombre`   | String | Nombre del usuario              |
-| `apellido` | String | Apellido del usuario            |
-| `email`    | String | Correo electrónico              |
-| `telefono` | String | Número telefónico               |
-| `rol`      | String | Rol dentro del sistema          |
-
-Los roles principales pueden ser:
-
-```text
-CLIENTE
-ADMINISTRADOR
-```
-
-Los usuarios se mantienen en una colección independiente debido a que poseen información propia y pueden realizar múltiples reservas.
-
----
-
-# 🏟️ 2.2 Colección `complejos`
-
-La colección `complejos` almacenará la información de los establecimientos deportivos.
-
-### Documento de ejemplo
-
-```json
-{
-  "_id": "complejo_001",
-  "nombre": "Complejo Deportivo Mendoza",
-  "descripcion": "Complejo deportivo con canchas de fútbol y pádel",
-
-  "direccion": {
-    "calle": "Avenida San Martín",
-    "numero": 1500,
-    "ciudad": "Mendoza",
-    "provincia": "Mendoza"
-  },
-
-  "contacto": {
-    "telefono": "2615551234",
-    "email": "contacto@complejomendoza.com"
-  },
-
-  "servicios": [
-    "Estacionamiento",
-    "Vestuario",
-    "Iluminación",
-    "Bar"
-  ],
-
-  "activo": true
-}
-```
-
-## Datos embebidos
-
-Dentro del documento del complejo se decidió utilizar **embedded documents** para representar:
-
-* Dirección.
-* Información de contacto.
-
-Por ejemplo:
-
-```json
-{
-  "direccion": {
-    "calle": "Avenida San Martín",
-    "numero": 1500,
-    "ciudad": "Mendoza",
-    "provincia": "Mendoza"
-  }
-}
-```
-
-Estos datos están directamente relacionados con el complejo y normalmente serán consultados junto con él.
-
-Por esta razón, no resulta conveniente crear colecciones independientes para la dirección o los datos de contacto.
-
----
-
-# ⚽ 2.3 Colección `canchas`
-
-La colección `canchas` almacenará las distintas canchas disponibles.
-
-### Documento de ejemplo
-
-```json
-{
-  "_id": "cancha_001",
-  "complejoId": "complejo_001",
-  "nombre": "Cancha 1",
-  "deporte": "FUTBOL",
-  "tipo": "FUTBOL_5",
-  "capacidad": 10,
-  "precioHora": 15000,
-
-  "caracteristicas": [
-    "Césped sintético",
-    "Iluminación",
-    "Vestuario"
-  ],
-
-  "activa": true
-}
-```
-
-La cancha mantiene una referencia al complejo mediante:
-
-```text
-complejoId
-```
-
-Conceptualmente:
-
-```text
-canchas.complejoId → complejos._id
-```
-
-## Justificación
-
-Las canchas se almacenan en una colección independiente porque poseen información propia y pueden ser consultadas o modificadas independientemente del complejo.
-
-Además, un complejo puede tener múltiples canchas.
-
-Si la información completa del complejo se almacenara dentro de cada cancha, existiría una duplicación innecesaria de datos.
-
-Por ejemplo, si cambiara la dirección del complejo, habría que actualizar varios documentos.
-
-Mediante una referencia se evita esta duplicación.
-
----
-
-# 📅 2.4 Colección `reservas`
-
-La colección `reservas` representa las reservas realizadas por los usuarios.
-
-### Documento de ejemplo
-
-```json
-{
-  "_id": "reserva_001",
-
-  "usuarioId": "usuario_001",
-
-  "canchaId": "cancha_001",
-
-  "complejoId": "complejo_001",
-
-  "fecha": "2026-09-10",
-
-  "horario": {
-    "inicio": "18:00",
-    "fin": "19:00"
-  },
-
-  "cancha": {
-    "nombre": "Cancha 1",
-    "deporte": "FUTBOL",
-    "tipo": "FUTBOL_5"
-  },
-
-  "complejo": {
-    "nombre": "Complejo Deportivo Mendoza"
-  },
-
-  "precio": 15000,
-
-  "estado": "CONFIRMADA",
-
-  "fechaCreacion": "2026-08-19T04:00:00"
-}
-```
-
----
-
-# 🧩 3. Decisión arquitectónica: Embedded Documents vs References
-
-Una de las principales decisiones del modelo consiste en determinar qué información debe estar **anidada** y qué información debe ser **referenciada**.
-
-La decisión se tomó teniendo en cuenta:
-
-* Cómo se consultará la información.
-* Frecuencia de lectura.
-* Independencia de los datos.
-* Posibilidad de duplicación.
-* Necesidad de mantener la consistencia.
-* Cantidad de información almacenada.
-
----
-
-## 3.1 Información embebida
-
-Se utilizarán documentos embebidos cuando los datos:
-
-* Sean pequeños.
-* Estén directamente relacionados con el documento principal.
-* Normalmente se consulten junto con dicho documento.
-* No necesiten existir independientemente.
-
-### Complejo
-
-```json
-{
-  "direccion": {
-    "calle": "Avenida San Martín",
-    "numero": 1500,
-    "ciudad": "Mendoza",
-    "provincia": "Mendoza"
-  }
-}
-```
-
-La dirección pertenece directamente al complejo.
-
-### Reserva
-
-```json
-{
-  "horario": {
-    "inicio": "18:00",
-    "fin": "19:00"
-  }
-}
-```
-
-El horario forma parte de la reserva y no necesita existir como entidad independiente.
-
-También se incluye dentro de la reserva una pequeña representación de la cancha y del complejo:
-
-```json
-{
-  "cancha": {
-    "nombre": "Cancha 1",
-    "deporte": "FUTBOL",
-    "tipo": "FUTBOL_5"
-  },
-
-  "complejo": {
-    "nombre": "Complejo Deportivo Mendoza"
-  }
-}
-```
-
-Esto permite obtener rápidamente la información necesaria para mostrar una reserva.
-
----
-
-# 🔗 3.2 Información referenciada
-
-Se utilizarán referencias para entidades que tengan una existencia independiente dentro del sistema.
-
-Una reserva tendrá referencias a:
-
-```json
-{
-  "usuarioId": "usuario_001",
-  "canchaId": "cancha_001",
-  "complejoId": "complejo_001"
-}
-```
-
-Las relaciones serían:
-
-```text
-reserva.usuarioId  → usuarios._id
-
-reserva.canchaId   → canchas._id
-
-reserva.complejoId → complejos._id
-
-cancha.complejoId  → complejos._id
-```
-
-## Justificación
-
-Los usuarios, las canchas y los complejos poseen información propia y pueden participar en múltiples operaciones.
-
-Por ejemplo:
-
-* Un usuario puede realizar muchas reservas.
-* Un complejo puede tener muchas canchas.
-* Una cancha puede tener muchas reservas a lo largo del tiempo.
-
-Por este motivo, no sería conveniente copiar toda la información de estas entidades dentro de cada documento de reserva.
-
-Las referencias reducen la redundancia y permiten mantener la información principal en un único lugar.
-
----
-
-# 🔎 4. Patrones de acceso y consultas previstas
-
-El modelo fue diseñado teniendo en cuenta las consultas que realizará la aplicación.
-
-## Obtener complejos activos
-
-```javascript
-db.complejos.find({
-  activo: true
-})
-```
-
-Permitirá mostrar los complejos disponibles.
-
----
-
-## Obtener las canchas de un complejo
-
-```javascript
-db.canchas.find({
-  complejoId: "complejo_001",
-  activa: true
-})
-```
-
-Permitirá mostrar las canchas disponibles dentro de un complejo.
-
----
-
-## Buscar canchas por deporte
-
-```javascript
-db.canchas.find({
-  deporte: "FUTBOL",
-  activa: true
-})
-```
-
-Permitirá filtrar las canchas según el deporte.
-
----
-
-## Obtener reservas de un usuario
-
-```javascript
-db.reservas.find({
-  usuarioId: "usuario_001"
-})
-```
-
-Permitirá mostrar el historial de reservas de un usuario.
-
----
-
-## Obtener reservas de una cancha en una fecha
-
-```javascript
-db.reservas.find({
-  canchaId: "cancha_001",
-  fecha: "2026-09-10",
-  estado: "CONFIRMADA"
-})
-```
-
-Esta consulta permitirá conocer qué horarios están ocupados.
-
----
-
-## Consultar disponibilidad
-
-A partir de las reservas existentes para una determinada cancha y fecha, el backend podrá determinar cuáles son los horarios disponibles.
-
-Esto permitirá evitar que dos usuarios realicen una reserva para la misma cancha y horario.
-
----
-
-# 🗂️ 5. Resumen de la estructura
-
-La estructura conceptual propuesta es:
-
-```text
-usuarios
-   │
-   │ usuarioId
-   ▼
-reservas
-   │
-   ├──────── canchaId ───────► canchas
-   │                              │
-   │                              │ complejoId
-   │                              ▼
-   └──────── complejoId ─────► complejos
-```
-
-### Embedded Documents
-
-```text
-complejos
- ├── direccion
- └── contacto
-
-reservas
- ├── horario
- ├── información básica de cancha
- └── información básica de complejo
-```
-
-### References
-
-```text
-reservas.usuarioId  → usuarios._id
-
-reservas.canchaId   → canchas._id
-
-reservas.complejoId → complejos._id
-
-canchas.complejoId  → complejos._id
-```
-
----
-
-# 🧠 6. Fundamentación de la lógica NoSQL
-
-El modelo propuesto aprovecha las características de MongoDB como base de datos orientada a documentos.
-
-A diferencia de un modelo relacional tradicional, la estructura no se diseñó únicamente pensando en las relaciones entre entidades, sino principalmente en **cómo la aplicación consumirá los datos**.
-
-La información que se consulta frecuentemente junto con una entidad se almacena de manera embebida.
-
-Por ejemplo, la dirección forma parte del documento del complejo porque normalmente se necesita cuando se consulta dicho complejo.
-
-De manera similar, el horario de una reserva se almacena dentro de la propia reserva.
-
-Por otro lado, las entidades que tienen una existencia independiente se mantienen en colecciones separadas y se relacionan mediante referencias.
-
-Esto permite reducir la duplicación de información y mantener una mejor consistencia de los datos.
-
-De esta manera, el modelo busca encontrar un equilibrio entre:
-
-```text
-Lecturas eficientes
-        +
-Menor duplicación
-        +
-Mantenimiento de la información
-        +
-Flexibilidad del modelo documental
-```
-
----
-
-# 🛠️ 7. Tecnologías Utilizadas
-
-## Backend
-
-* **Java 21**: Lenguaje principal del backend.
-* **Spring Boot 3.x**: Framework utilizado para la creación de la API REST.
-* **Spring Data JPA / Hibernate**: Utilizado actualmente para la persistencia relacional.
-* **PostgreSQL**: Base de datos utilizada actualmente por la aplicación.
-
-## Frontend
-
-* **React.js**: Biblioteca utilizada para la interfaz de usuario.
-* **Axios**: Utilizado para la comunicación con la API.
-* **CSS**: Diseño de la interfaz.
-
-## Modelado NoSQL
-
-* **MongoDB**: Base de datos NoSQL utilizada como propuesta de modelado documental para esta etapa del Proyecto Final Integrador.
-
-## Infraestructura y despliegue
-
-* **Backend:** Render.
-* **Frontend:** Vercel.
-* **IDE Backend:** IntelliJ IDEA.
-* **IDE Frontend:** Visual Studio Code.
-* **Control de versiones:** Git / GitHub.
-
----
-
-# ✨ 8. Características Principales
-
-* **Gestión de Reservas:** Sistema de calendario para seleccionar fechas y horarios.
-* **Catálogo de Complejos:** Visualización de complejos y canchas disponibles.
-* **Información de Canchas:** Consulta de precios, características y servicios.
-* **Panel de Usuario:** Historial de reservas y gestión de información personal.
-* **API RESTful:** Backend desarrollado con Spring Boot.
-* **Modelo NoSQL:** Propuesta de arquitectura documental utilizando MongoDB.
-
----
-
-# 🛠️ 9. Instalación y Configuración Local
-
-## Requisitos previos
-
-* Java 21 JDK.
-* Node.js y npm.
-* PostgreSQL.
-
-## Backend
-
-1. Clonar el repositorio.
-
-2. Configurar:
-
-```text
-src/main/resources/application.properties
-```
-
-con las credenciales de la base de datos.
-
-3. Ejecutar:
-
+### 1. Configurar variables de entorno
 ```bash
-./mvnw install
+cp .env.example .env
 ```
+> En desarrollo local sin PostgreSQL activo, el backend arranca de forma autónoma con **H2 persistente** en `./data/reservas_db` (`MODE=PostgreSQL`).
 
-4. Iniciar la aplicación desde el IDE o mediante:
+### 2. Ejecutar tests automatizados (`mvn test`)
+```bash
+mvn test
+```
+Suite incluida en `src/test/java/com/example/reservafutbol/` (`ProyectoFutbolApplicationTests` + `SecurityAndBookingTests`, perfil `test` sobre H2 en memoria):
+- **8 pruebas de integración MockMvc**: arranque íntegro de contexto, mensaje genérico 401 sin fuga de rol, registro + perfil completo, grilla 90 min + tarifa Pico, máquina de estados con cobro en caja y cancelación sin regresión `@PreUpdate`, aislamiento multi-tenant HTTP 403 anti-IDOR (`Owner2`, `Staff`, `User`), cálculo de posiciones en torneos sin `LazyInitializationException`, y circuito completo de Google Maps + Horario Valle + Cupón + Crédito + Lista de Espera + Fixture + Arqueo Ciego de Caja.
 
+### 3. Levantar servidor API
 ```bash
 mvn spring-boot:run
 ```
-
-## Frontend
-
-1. Navegar a la carpeta del frontend.
-
-2. Instalar las dependencias:
-
-```bash
-npm install
-```
-
-3. Crear el archivo `.env` con la URL de la API:
-
-```text
-REACT_APP_API_URL=http://localhost:8080
-```
-
-4. Ejecutar:
-
-```bash
-npm start
-```
+- API REST: `http://localhost:8080`
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
 
 ---
 
-# 🌐 10. Enlaces
+## Despliegue en Producción (Docker / VPS Hostinger)
 
-* **App en Vivo:** https://proyecto-reservas-frontend.vercel.app/
-* **API Backend:** https://proyecto-reservas-jsw5.onrender.com
+En el directorio [`deploy/`](deploy/) se incluyen las plantillas listas para servidor Linux con Docker Compose + Nginx + Certbot HTTPS:
+- [`deploy/docker-compose.yml`](deploy/docker-compose.yml) — Orquesta `postgres:16-alpine`, `backend` (JDK 17 multi-stage) y `frontend` (Nginx SPA).
+- [`deploy/.env.production.example`](deploy/.env.production.example) — Variables requeridas para dominio real, PostgreSQL, JWT, Mercado Pago, SendGrid y S3.
+- [`deploy/nginx-hostinger-ssl.conf`](deploy/nginx-hostinger-ssl.conf) — Proxy inverso HTTPS para Hostinger VPS (con soporte `/api/`, `/uploads/`, `/oauth2/` y subida multipart de hasta `20 MB`).
 
 ---
+
+## Variables de Entorno Principales
+
+| Variable | Propósito |
+| :--- | :--- |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DRIVER`, `DB_DIALECT` | Conexión PostgreSQL en producción (fallback H2 si se omiten) |
+| `JWT_SECRET` | Secreto HMAC-SHA256 (>= 32 caracteres) |
+| `BACKEND_URL`, `FRONTEND_URL` | Orígenes públicos CORS y URLs de retorno OAuth2 / Mercado Pago |
+| `MERCADO_PAGO_ACCESS_TOKEN` | Token Checkout Pro de vendedor |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Credenciales opcionales de Google OAuth2 |
+| `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `ADMIN_EMAIL` | Configuración SMTP SendGrid |
+| `AWS_S3_BUCKET_NAME`, `AWS_REGION_STATIC`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Bucket S3 opcional (fallback automático `./uploads/`) |
+| `APP_SEED_DEMO_DATA`, `ALLOW_DB_RESET` | Sembrado inicial controlado y bloqueo de reseteo global (`false` por defecto) |
