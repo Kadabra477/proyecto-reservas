@@ -155,6 +155,19 @@ public class AuthController {
                 mainRole = ERole.ROLE_CLUB_STAFF.name().replace("ROLE_", "");
             }
 
+            if ("complejo".equalsIgnoreCase(loginRequest.getTipoCuenta())
+                    && !roles.contains(ERole.ROLE_ADMIN.name())
+                    && !roles.contains(ERole.ROLE_COMPLEX_OWNER.name())
+                    && !roles.contains(ERole.ROLE_CLUB_STAFF.name())) {
+                SecurityContextHolder.clearContext();
+                if (loginRateLimiterService != null) loginRateLimiterService.recordFailedAttempt(clientIp);
+                log.warn("Intento de login en pestaña complejo bloqueado sin revelar rol para {}", email);
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "code", "INVALID_CREDENTIALS",
+                    "message", "Correo electrónico o contraseña inválidos."
+                ));
+            }
+
             log.info("Login exitoso para {}. Rol principal: {}. Todos los roles: {}", userDetails.getUsername(), mainRole, roles);
 
             if (loginRateLimiterService != null) {

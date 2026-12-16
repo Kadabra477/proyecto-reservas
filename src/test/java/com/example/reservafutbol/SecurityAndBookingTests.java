@@ -90,6 +90,18 @@ class SecurityAndBookingTests {
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message", is("Correo electrónico o contraseña inválidos.")));
+
+        Map<String, String> crossRoleBody = Map.of(
+                "username", "jugador@dondejuego.ar",
+                "password", "Jugador1234!",
+                "tipoCuenta", "complejo"
+        );
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(crossRoleBody)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message", is("Correo electrónico o contraseña inválidos.")))
+                .andExpect(jsonPath("$.token").doesNotExist());
     }
 
     @Test
