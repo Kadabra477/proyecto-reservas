@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
 import java.util.Map;
 
 @Data
@@ -49,7 +50,9 @@ public class CrearComplejoWizardRequest {
     private String aliasBancario;
     private String cbuBancario;
 
-    // Foto de portada y Deporte general
+    // Foto de portada, descripción, comodidades y deporte general
     private String tipoDeporte;
     private String portadaUrl;
+    private String descripcion;
+    private List<String> serviciosIncluidos;
 }

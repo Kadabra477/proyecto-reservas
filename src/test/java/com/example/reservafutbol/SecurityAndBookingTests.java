@@ -361,7 +361,7 @@ class SecurityAndBookingTests {
         Complejo laIsla = complejoRepositorio.findBySlug("la-isla").orElseThrow();
         Long complejoId = laIsla.getId();
 
-        // 1. Config operativa: Google Maps link con coordenadas -> auto-extrae lat/lon
+        // 1. Config operativa: Google Maps link con coordenadas + servicios incluidos y specs -> persisten en DTO
         mockMvc.perform(put("/api/complejos/" + complejoId + "/config-operativa")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -369,12 +369,16 @@ class SecurityAndBookingTests {
                                 "googleMapsUrl", "https://www.google.com/maps/@-33.0819,-68.4701,16z",
                                 "descuentoHorarioVallePct", 15,
                                 "horaInicioValle", "13:00",
-                                "horaFinValle", "17:00"
+                                "horaFinValle", "17:00",
+                                "serviciosIncluidos", List.of("Vestuarios Climatizados", "Cantina & Grill", "Estacionamiento Privado"),
+                                "canchaIluminacion", Map.of("Padel", true, "Futbol 5", true)
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.latitud", is(-33.0819)))
                 .andExpect(jsonPath("$.longitud", is(-68.4701)))
-                .andExpect(jsonPath("$.descuentoHorarioVallePct", is(15)));
+                .andExpect(jsonPath("$.descuentoHorarioVallePct", is(15)))
+                .andExpect(jsonPath("$.serviciosIncluidos", hasItem("Estacionamiento Privado")))
+                .andExpect(jsonPath("$.canchaIluminacion.Padel", is(true)));
 
         // 2. Cupones + Horario Valle + Adicionales en reserva
         String cuponCode = "QA20";

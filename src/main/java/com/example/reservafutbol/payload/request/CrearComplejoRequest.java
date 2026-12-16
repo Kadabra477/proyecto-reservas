@@ -7,6 +7,7 @@ import lombok.AllArgsConstructor;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Email;
+import java.util.List;
 import java.util.Map;
 import java.time.LocalTime;
 
@@ -41,6 +42,7 @@ public class CrearComplejoRequest {
     private LocalTime horaInicioValle;
     private LocalTime horaFinValle;
     private Map<String, Double> adicionalesPrecios;
+    private List<String> serviciosIncluidos;
 
     @NotNull(message = "Debe especificar la cantidad de canchas por tipo.")
     private Map<String, Integer> canchaCounts;

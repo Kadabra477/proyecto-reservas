@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
 
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,7 @@ public class ComplejoResponseDTO {
     private Map<String, String> canchaSurfaces;
     private Map<String, Boolean> canchaIluminacion;
     private Map<String, Boolean> canchaTecho;
+    private List<String> serviciosIncluidos;
     private String layout3dJson;
 
     public ComplejoResponseDTO(Complejo complejo) {
@@ -126,6 +128,9 @@ public class ComplejoResponseDTO {
         this.canchaSurfaces = complejo.getCanchaSurfaces();
         this.canchaIluminacion = complejo.getCanchaIluminacion();
         this.canchaTecho = complejo.getCanchaTecho();
+        this.serviciosIncluidos = complejo.getServiciosIncluidos() != null
+                ? new ArrayList<>(complejo.getServiciosIncluidos())
+                : Collections.emptyList();
         this.layout3dJson = complejo.getLayout3dJson();
     }
 }

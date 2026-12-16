@@ -292,6 +292,12 @@ public class ComplejoServicio {
         nuevoComplejo.setCanchaSurfaces(request.getCanchaSurfaces() != null ? new HashMap<>(request.getCanchaSurfaces()) : new HashMap<>());
         nuevoComplejo.setCanchaIluminacion(request.getCanchaIluminacion() != null ? new HashMap<>(request.getCanchaIluminacion()) : new HashMap<>());
         nuevoComplejo.setCanchaTecho(request.getCanchaTecho() != null ? new HashMap<>(request.getCanchaTecho()) : new HashMap<>());
+        if (request.getDescripcion() != null && !request.getDescripcion().isBlank()) {
+            nuevoComplejo.setDescripcion(request.getDescripcion().trim());
+        }
+        if (request.getServiciosIncluidos() != null) {
+            nuevoComplejo.setServiciosIncluidos(limpiarServicios(request.getServiciosIncluidos()));
+        }
 
         return complejoRepositorio.save(nuevoComplejo);
     }
@@ -455,6 +461,12 @@ public class ComplejoServicio {
         nuevoComplejo.setCanchaSurfaces(request.getCanchaSurfaces() != null ? new HashMap<>(request.getCanchaSurfaces()) : new HashMap<>());
         nuevoComplejo.setCanchaIluminacion(request.getCanchaIluminacion() != null ? new HashMap<>(request.getCanchaIluminacion()) : new HashMap<>());
         nuevoComplejo.setCanchaTecho(request.getCanchaTecho() != null ? new HashMap<>(request.getCanchaTecho()) : new HashMap<>());
+        if (request.getDescripcion() != null && !request.getDescripcion().isBlank()) {
+            nuevoComplejo.setDescripcion(request.getDescripcion().trim());
+        }
+        if (request.getServiciosIncluidos() != null) {
+            nuevoComplejo.setServiciosIncluidos(limpiarServicios(request.getServiciosIncluidos()));
+        }
 
         Complejo guardado = complejoRepositorio.save(nuevoComplejo);
         log.info("Complejo guardado exitosamente desde Wizard con ID {} y slug {}", guardado.getId(), guardado.getSlug());
@@ -757,6 +769,24 @@ public class ComplejoServicio {
         if (payload.containsKey("ubicacion") && payload.get("ubicacion") != null) {
             c.setUbicacion(String.valueOf(payload.get("ubicacion")).trim());
         }
+        if (payload.containsKey("descripcion")) {
+            Object descObj = payload.get("descripcion");
+            c.setDescripcion(descObj != null && !String.valueOf(descObj).isBlank() ? String.valueOf(descObj).trim() : null);
+        }
+        if (payload.containsKey("descripcionCorta")) {
+            Object dcObj = payload.get("descripcionCorta");
+            c.setDescripcionCorta(dcObj != null && !String.valueOf(dcObj).isBlank() ? String.valueOf(dcObj).trim() : null);
+        }
+        if (payload.containsKey("telefono")) {
+            Object telObj = payload.get("telefono");
+            c.setTelefono(telObj != null && !String.valueOf(telObj).isBlank() ? String.valueOf(telObj).trim() : null);
+        }
+        if (payload.containsKey("horarioApertura") && payload.get("horarioApertura") != null && !String.valueOf(payload.get("horarioApertura")).isBlank()) {
+            c.setHorarioApertura(LocalTime.parse(String.valueOf(payload.get("horarioApertura"))));
+        }
+        if (payload.containsKey("horarioCierre") && payload.get("horarioCierre") != null && !String.valueOf(payload.get("horarioCierre")).isBlank()) {
+            c.setHorarioCierre(LocalTime.parse(String.valueOf(payload.get("horarioCierre"))));
+        }
         if (payload.containsKey("googleMapsUrl")) {
             Object rawUrl = payload.get("googleMapsUrl");
             c.setGoogleMapsUrl(rawUrl != null && !String.valueOf(rawUrl).isBlank() ? String.valueOf(rawUrl).trim() : null);
@@ -797,7 +827,49 @@ public class ComplejoServicio {
             }
             c.setAdicionalesPrecios(cleanMap);
         }
+        if (payload.containsKey("serviciosIncluidos") && payload.get("serviciosIncluidos") instanceof Collection<?> rawList) {
+            c.setServiciosIncluidos(limpiarServicios(rawList));
+        }
+        if (payload.containsKey("canchaSurfaces") && payload.get("canchaSurfaces") instanceof Map<?, ?> rawSurfaces) {
+            Map<String, String> surfaces = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : rawSurfaces.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    String k = String.valueOf(entry.getKey()).trim();
+                    String v = String.valueOf(entry.getValue()).trim();
+                    if (!k.isEmpty() && !v.isEmpty()) surfaces.put(k, v);
+                }
+            }
+            c.setCanchaSurfaces(surfaces);
+        }
+        if (payload.containsKey("canchaIluminacion") && payload.get("canchaIluminacion") instanceof Map<?, ?> rawIlum) {
+            c.setCanchaIluminacion(extraerMapaBoolean(rawIlum));
+        }
+        if (payload.containsKey("canchaTecho") && payload.get("canchaTecho") instanceof Map<?, ?> rawTecho) {
+            c.setCanchaTecho(extraerMapaBoolean(rawTecho));
+        }
         return complejoRepositorio.save(c);
+    }
+
+    private List<String> limpiarServicios(Collection<?> raw) {
+        Set<String> unicos = new LinkedHashSet<>();
+        for (Object item : raw) {
+            if (item != null) {
+                String limpio = String.valueOf(item).trim();
+                if (!limpio.isEmpty()) unicos.add(limpio);
+            }
+        }
+        return new ArrayList<>(unicos);
+    }
+
+    private Map<String, Boolean> extraerMapaBoolean(Map<?, ?> rawMap) {
+        Map<String, Boolean> clean = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                String k = String.valueOf(entry.getKey()).trim();
+                if (!k.isEmpty()) clean.put(k, Boolean.parseBoolean(String.valueOf(entry.getValue())));
+            }
+        }
+        return clean;
     }
 
     private void aplicarCoordsDesdeUrlSiFaltan(Complejo c) {

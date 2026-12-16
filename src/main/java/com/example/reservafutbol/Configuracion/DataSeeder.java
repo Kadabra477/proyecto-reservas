@@ -25,8 +25,11 @@ import com.example.reservafutbol.Repositorio.CuponDescuentoRepositorio;
 import com.example.reservafutbol.Repositorio.TorneoRepositorio;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -183,6 +186,7 @@ public class DataSeeder implements ApplicationRunner {
             laIsla.setDescripcionCorta("Pádel Panorámico & Fútbol 5 con cantina y estacionamiento.");
             laIsla.setTipoDeporte("PADEL");
             laIsla.setColorPrimario("#7c3aed");
+            laIsla.setPortadaUrl("/imagenes/la-isla-portada.jpg");
             laIsla.setActivo(true);
             laIsla.setDuracionTurnoMinutos(90);
             laIsla.setPorcentajeSena(50.0);
@@ -218,6 +222,41 @@ public class DataSeeder implements ApplicationRunner {
             laIsla.setHoraInicioPico(LocalTime.of(18, 0));
             laIsla.setHoraFinPico(LocalTime.of(23, 59));
 
+            laIsla.setDescuentoHorarioVallePct(20);
+            laIsla.setHoraInicioValle(LocalTime.of(13, 0));
+            laIsla.setHoraFinValle(LocalTime.of(17, 0));
+
+            Map<String, String> surfaces = new HashMap<>();
+            surfaces.put("Padel", "Césped Sintético Azul · Blíndex Panorámico");
+            surfaces.put("Futbol 5", "Césped Sintético FIFA Quality");
+            laIsla.setCanchaSurfaces(surfaces);
+
+            Map<String, Boolean> ilum = new HashMap<>();
+            ilum.put("Padel", true);
+            ilum.put("Futbol 5", true);
+            laIsla.setCanchaIluminacion(ilum);
+
+            Map<String, Boolean> techo = new HashMap<>();
+            techo.put("Padel", true);
+            techo.put("Futbol 5", false);
+            laIsla.setCanchaTecho(techo);
+
+            laIsla.setServiciosIncluidos(new ArrayList<>(List.of(
+                    "Vestuarios Climatizados",
+                    "Cantina & Grill",
+                    "Estacionamiento Privado",
+                    "WiFi Libre",
+                    "Parrillas Tercer Tiempo",
+                    "Alquiler de Paletas"
+            )));
+
+            Map<String, Double> adicionales = new LinkedHashMap<>();
+            adicionales.put("Alquiler de Pelota", 2500.0);
+            adicionales.put("Alquiler de Paleta Pro", 3500.0);
+            adicionales.put("Tubo de Pelotas", 6500.0);
+            adicionales.put("Pecheras x10", 2000.0);
+            laIsla.setAdicionalesPrecios(adicionales);
+
             complejoRepositorio.save(laIsla);
             log.info("Complejo 'La Isla Predio Deportivo' registrado con éxito.");
         }
@@ -231,6 +270,7 @@ public class DataSeeder implements ApplicationRunner {
             elAlargue.setDescripcionCorta("Canchas techadas de F5 y F7 con quincho y parrillas.");
             elAlargue.setTipoDeporte("FUTBOL");
             elAlargue.setColorPrimario("#10b981");
+            elAlargue.setPortadaUrl("/imagenes/el-alargue-portada.jpg");
             elAlargue.setActivo(true);
             elAlargue.setDuracionTurnoMinutos(60);
             elAlargue.setPorcentajeSena(50.0);
@@ -254,6 +294,38 @@ public class DataSeeder implements ApplicationRunner {
             prices.put("Futbol 5", 26000.0);
             prices.put("Futbol 7", 42000.0);
             elAlargue.setCanchaPrices(prices);
+
+            elAlargue.setDescuentoHorarioVallePct(15);
+            elAlargue.setHoraInicioValle(LocalTime.of(13, 0));
+            elAlargue.setHoraFinValle(LocalTime.of(17, 0));
+
+            Map<String, String> surfacesElAlargue = new HashMap<>();
+            surfacesElAlargue.put("Futbol 5", "Césped Sintético Monofilamento Pro");
+            surfacesElAlargue.put("Futbol 7", "Césped Sintético FIFA 50mm");
+            elAlargue.setCanchaSurfaces(surfacesElAlargue);
+
+            Map<String, Boolean> ilumElAlargue = new HashMap<>();
+            ilumElAlargue.put("Futbol 5", true);
+            ilumElAlargue.put("Futbol 7", true);
+            elAlargue.setCanchaIluminacion(ilumElAlargue);
+
+            Map<String, Boolean> techoElAlargue = new HashMap<>();
+            techoElAlargue.put("Futbol 5", true);
+            techoElAlargue.put("Futbol 7", false);
+            elAlargue.setCanchaTecho(techoElAlargue);
+
+            elAlargue.setServiciosIncluidos(new ArrayList<>(List.of(
+                    "Canchas Techadas",
+                    "Quincho y Parrillas",
+                    "Vestuarios con Duchas",
+                    "Cantina y Bebidas",
+                    "Estacionamiento Privado"
+            )));
+
+            Map<String, Double> adicionalesElAlargue = new LinkedHashMap<>();
+            adicionalesElAlargue.put("Pecheras y Pelota Pro", 2500.0);
+            adicionalesElAlargue.put("Uso de Parrilla y Carbón", 5500.0);
+            elAlargue.setAdicionalesPrecios(adicionalesElAlargue);
 
             complejoRepositorio.save(elAlargue);
             log.info("Complejo 'El Alargue Fútbol Club' registrado con éxito.");

@@ -174,6 +174,11 @@ public class Complejo {
     @Column(name = "techo")
     private Map<String, Boolean> canchaTecho = new HashMap<>();
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "complejo_servicios", joinColumns = @JoinColumn(name = "complejo_id"))
+    @Column(name = "servicio")
+    private List<String> serviciosIncluidos = new ArrayList<>();
+
     @Column(name = "layout_3d_json", columnDefinition = "TEXT")
     private String layout3dJson;
 
