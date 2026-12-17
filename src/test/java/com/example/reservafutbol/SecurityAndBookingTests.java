@@ -991,4 +991,69 @@ class SecurityAndBookingTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status", is("ignored_sender")));
     }
+
+    @Test
+    void mixedSportDurationsAndGoogleMapsExactPinWork() throws Exception {
+        String ownerToken = obtenerJwt("hernandimichele477@gmail.com", "Hernan1234!");
+
+        Map<String, Object> wizardReq = new HashMap<>();
+        wizardReq.put("nombre", "Complejo Mixto QA");
+        wizardReq.put("slug", "mixto-qa-padel-futbol");
+        wizardReq.put("direccion", "Av. San Martín 1200, Mendoza");
+        wizardReq.put("latitud", -33.0916313);
+        wizardReq.put("longitud", -68.4476836);
+        wizardReq.put("googleMapsUrl", "https://www.google.com.ar/maps/place/El+Alargue/@-33.0916313,-68.4476836,17z/data=!4m6!3m5!1s0x0:0x0!8m2!3d-33.0928039!4d-68.4461059!16s");
+        wizardReq.put("canchaCounts", Map.of("Pádel", 1, "Fútbol 5", 1));
+        wizardReq.put("canchaPrices", Map.of("Pádel", 22000.0, "Fútbol 5", 20000.0));
+        wizardReq.put("canchaDurations", Map.of("Pádel", 90, "Fútbol 5", 60));
+        wizardReq.put("duracionTurnoMinutos", 60);
+        wizardReq.put("horaApertura", "14:00");
+        wizardReq.put("horaCierre", "20:00");
+
+        mockMvc.perform(post("/api/complejos/crear-wizard")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(wizardReq)))
+                .andExpect(status().isCreated());
+
+        Complejo mixto = complejoRepositorio.findBySlug("mixto-qa-padel-futbol").orElseThrow();
+        String fechaMixto = LocalDate.now().plusDays(5).toString();
+
+        // Debe haber extraído el pin exacto (!3d!4d) por encima del viewport (@) incluso si venían lat/lng viejas
+        mockMvc.perform(get("/api/complejos/slug/mixto-qa-padel-futbol"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latitud", closeTo(-33.0928039, 0.0001)))
+                .andExpect(jsonPath("$.longitud", closeTo(-68.4461059, 0.0001)));
+
+        // La grilla debe generar slots cada 90m para Pádel (14:00 -> 15:30) y cada 60m para Fútbol 5 (14:00 -> 15:00)
+        mockMvc.perform(get("/api/reservas/grilla")
+                        .param("complejoId", String.valueOf(mixto.getId()))
+                        .param("fecha", fechaMixto))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canchas[*].duracionMinutos", hasItem(90)))
+                .andExpect(jsonPath("$.canchas[*].duracionMinutos", hasItem(60)))
+                .andExpect(jsonPath("$.canchas[*].slots[1].horaInicio", hasItem("15:30:00")))
+                .andExpect(jsonPath("$.canchas[*].slots[1].horaInicio", hasItem("15:00:00")));
+
+        // Actualizar URL de Maps + duración de Fútbol 5 a 120 min vía config-operativa debe sobreescribir coords viejas
+        mockMvc.perform(put("/api/complejos/" + mixto.getId() + "/config-operativa")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "googleMapsUrl", "https://www.google.com/maps/place/Test/@-32.8800,-68.8400,15z/data=!3d-32.8908!4d-68.8272",
+                                "canchaDurations", Map.of("Pádel", 90, "Fútbol 5", 120)
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latitud", closeTo(-32.8908, 0.0001)))
+                .andExpect(jsonPath("$.longitud", closeTo(-68.8272, 0.0001)));
+
+        mockMvc.perform(get("/api/reservas/grilla")
+                        .param("complejoId", String.valueOf(mixto.getId()))
+                        .param("fecha", fechaMixto))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canchas[*].duracionMinutos", hasItem(90)))
+                .andExpect(jsonPath("$.canchas[*].duracionMinutos", hasItem(120)))
+                .andExpect(jsonPath("$.canchas[*].slots[1].horaInicio", hasItem("15:30:00")))
+                .andExpect(jsonPath("$.canchas[*].slots[1].horaInicio", hasItem("16:00:00")));
+    }
 }

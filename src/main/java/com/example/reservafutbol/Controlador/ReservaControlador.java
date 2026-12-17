@@ -483,7 +483,7 @@ public class ReservaControlador {
             Complejo complejo = complejoServicio.buscarComplejoPorId(complejoId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Complejo no encontrado"));
 
-            int duracion = (complejo.getDuracionTurnoMinutos() != null && complejo.getDuracionTurnoMinutos() >= 30)
+            int fallbackDuracion = (complejo.getDuracionTurnoMinutos() != null && complejo.getDuracionTurnoMinutos() >= 30)
                     ? complejo.getDuracionTurnoMinutos() : 60;
             LocalTime apertura = complejo.getHorarioApertura() != null ? complejo.getHorarioApertura() : LocalTime.of(14, 0);
             LocalTime cierre = complejo.getHorarioCierre() != null ? complejo.getHorarioCierre() : LocalTime.of(23, 0);
@@ -506,7 +506,7 @@ public class ReservaControlador {
             response.put("complejoNombre", complejo.getNombre());
             response.put("slug", complejo.getSlug());
             response.put("fecha", fecha.toString());
-            response.put("duracionTurnoMinutos", duracion);
+            response.put("duracionTurnoMinutos", fallbackDuracion);
 
             List<Map<String, Object>> canchasList = new ArrayList<>();
             Map<String, Integer> counts = complejo.getCanchaCounts();
@@ -514,6 +514,7 @@ public class ReservaControlador {
                 for (Map.Entry<String, Integer> entry : counts.entrySet()) {
                     String tipo = entry.getKey();
                     int total = entry.getValue() != null ? entry.getValue() : 1;
+                    int duracion = complejo.obtenerDuracionParaTipo(tipo);
                     Double precio = complejo.getCanchaPrices() != null ? complejo.getCanchaPrices().get(tipo) : 0.0;
 
                     List<Map<String, Object>> slots = new ArrayList<>();
@@ -569,6 +570,7 @@ public class ReservaControlador {
                     Map<String, Object> canchaMap = new HashMap<>();
                     canchaMap.put("tipoCancha", tipo);
                     canchaMap.put("totalCanchas", total);
+                    canchaMap.put("duracionMinutos", duracion);
                     canchaMap.put("precioPorHora", precio != null ? precio : 0.0);
                     canchaMap.put("slots", slots);
                     canchasList.add(canchaMap);

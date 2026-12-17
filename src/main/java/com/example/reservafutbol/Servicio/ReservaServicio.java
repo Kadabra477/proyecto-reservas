@@ -147,8 +147,9 @@ public class ReservaServicio {
 
         Complejo complejoAsignado = reserva.getComplejo();
 
-        int duracion = reserva.getDuracionMinutos() != null ? reserva.getDuracionMinutos() :
-                (complejoAsignado.getDuracionTurnoMinutos() != null ? complejoAsignado.getDuracionTurnoMinutos() : DEFAULT_SLOT_DURATION_MINUTES);
+        int duracion = reserva.getDuracionMinutos() != null
+                ? reserva.getDuracionMinutos()
+                : complejoAsignado.obtenerDuracionParaTipo(reserva.getTipoCanchaReservada());
         reserva.setDuracionMinutos(duracion);
 
         LocalDateTime nowArgentina = ZonedDateTime.now(ARGENTINA_ZONE_ID).toLocalDateTime();
@@ -467,7 +468,7 @@ public class ReservaServicio {
             return 0;
         }
 
-        int duracion = complejo.getDuracionTurnoMinutos() != null ? complejo.getDuracionTurnoMinutos() : DEFAULT_SLOT_DURATION_MINUTES;
+        int duracion = complejo.obtenerDuracionParaTipo(tipoCancha);
         LocalDateTime slotStartTime = LocalDateTime.of(fecha, hora);
         LocalDateTime slotEndTime = slotStartTime.plusMinutes(duracion);
 
@@ -524,7 +525,7 @@ public class ReservaServicio {
             return Optional.empty();
         }
 
-        int duracion = complejo.getDuracionTurnoMinutos() != null ? complejo.getDuracionTurnoMinutos() : DEFAULT_SLOT_DURATION_MINUTES;
+        int duracion = complejo.obtenerDuracionParaTipo(tipoCancha);
         LocalDateTime slotStartTime = LocalDateTime.of(fecha, hora);
         LocalDateTime slotEndTime = slotStartTime.plusMinutes(duracion);
 

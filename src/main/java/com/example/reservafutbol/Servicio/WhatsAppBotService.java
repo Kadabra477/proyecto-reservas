@@ -633,9 +633,7 @@ public class WhatsAppBotService {
                                                     LocalDate fecha, LocalDate hoyArg, LocalTime horaActual) {
         LocalTime apertura = complejo.getHorarioApertura() != null ? complejo.getHorarioApertura() : LocalTime.of(9, 0);
         LocalTime cierre = complejo.getHorarioCierre() != null ? complejo.getHorarioCierre() : LocalTime.of(23, 59);
-        int duracionMin = (complejo.getDuracionTurnoMinutos() != null && complejo.getDuracionTurnoMinutos() >= 30)
-                ? complejo.getDuracionTurnoMinutos()
-                : 60;
+        int duracionMin = complejo.obtenerDuracionParaTipo(tipoCancha);
 
         int aperturaMins = apertura.getHour() * 60 + apertura.getMinute();
         int cierreMins = cierre.getHour() * 60 + cierre.getMinute();

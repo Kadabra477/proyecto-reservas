@@ -52,6 +52,7 @@ public class ComplejoResponseDTO {
     private String propietarioUsername;
     private Map<String, Integer> canchaCounts;
     private Map<String, Double> canchaPrices;
+    private Map<String, Integer> canchaDurations;
     private LocalTime horaInicioPico;
     private LocalTime horaFinPico;
     private Map<String, Double> canchaPricesPico;
@@ -118,6 +119,7 @@ public class ComplejoResponseDTO {
         this.propietarioUsername = complejo.getPropietario() != null ? complejo.getPropietario().getUsername() : null;
         this.canchaCounts = complejo.getCanchaCounts();
         this.canchaPrices = complejo.getCanchaPrices();
+        this.canchaDurations = complejo.getCanchaDurations();
         this.horaInicioPico = complejo.getHoraInicioPico();
         this.horaFinPico = complejo.getHoraFinPico();
         this.canchaPricesPico = complejo.getCanchaPricesPico();

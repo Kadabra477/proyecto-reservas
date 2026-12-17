@@ -96,6 +96,34 @@ public class Complejo {
     @Column(name = "precio_por_hora")
     private Map<String, Double> canchaPrices = new HashMap<>();
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "complejo_cancha_durations", joinColumns = @JoinColumn(name = "complejo_id"))
+    @MapKeyColumn(name = "tipo_cancha")
+    @Column(name = "duracion_minutos")
+    private Map<String, Integer> canchaDurations = new HashMap<>();
+
+    public int obtenerDuracionParaTipo(String tipoCancha) {
+        if (tipoCancha != null && canchaDurations != null && !canchaDurations.isEmpty()) {
+            String target = normalizarClaveDeporte(tipoCancha);
+            for (Map.Entry<String, Integer> entry : canchaDurations.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue() >= 30) {
+                    if (entry.getKey().equalsIgnoreCase(tipoCancha.trim())
+                            || normalizarClaveDeporte(entry.getKey()).equals(target)) {
+                        return entry.getValue();
+                    }
+                }
+            }
+        }
+        return (duracionTurnoMinutos != null && duracionTurnoMinutos >= 30) ? duracionTurnoMinutos : 60;
+    }
+
+    private static String normalizarClaveDeporte(String input) {
+        if (input == null) return "";
+        return java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .toLowerCase().trim();
+    }
+
     @Column(name = "hora_inicio_pico")
     private LocalTime horaInicioPico;
 

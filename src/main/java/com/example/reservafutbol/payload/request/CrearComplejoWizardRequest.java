@@ -31,6 +31,7 @@ public class CrearComplejoWizardRequest {
     private Map<String, String> canchaSurfaces;      // {"Pádel": "Césped Sintético Azul", ...}
     private Map<String, Boolean> canchaIluminacion;  // {"Pádel": true, ...}
     private Map<String, Boolean> canchaTecho;        // {"Pádel": true, ...}
+    private Map<String, Integer> canchaDurations;    // {"Pádel": 90, "Fútbol 5": 60}
     private Integer duracionTurnoMinutos;
 
     // Paso 3: Horarios y Precios

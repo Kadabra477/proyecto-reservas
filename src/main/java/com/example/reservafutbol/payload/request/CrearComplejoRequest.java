@@ -59,6 +59,8 @@ public class CrearComplejoRequest {
     @NotNull(message = "Debe especificar si las canchas tienen techo.")
     private Map<String, Boolean> canchaTecho;
 
+    private Map<String, Integer> canchaDurations;
+
     // Políticas de cobro y seña
     private Double porcentajeSena = 50.0;
     private Boolean permiteSena = true;

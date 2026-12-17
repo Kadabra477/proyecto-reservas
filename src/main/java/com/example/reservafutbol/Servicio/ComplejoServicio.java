@@ -12,9 +12,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.time.Duration;
 import java.time.LocalTime;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import com.example.reservafutbol.payload.request.CrearComplejoRequest;
@@ -246,7 +254,7 @@ public class ComplejoServicio {
         nuevoComplejo.setLatitud(request.getLatitud());
         nuevoComplejo.setLongitud(request.getLongitud());
         nuevoComplejo.setGoogleMapsUrl(request.getGoogleMapsUrl());
-        aplicarCoordsDesdeUrlSiFaltan(nuevoComplejo);
+        sincronizarCoordsDesdeGoogleMapsUrl(nuevoComplejo, true);
         nuevoComplejo.setTelefono(request.getTelefono());
         if (request.getDescuentoHorarioVallePct() != null) {
             nuevoComplejo.setDescuentoHorarioVallePct(Math.max(0, Math.min(80, request.getDescuentoHorarioVallePct())));
@@ -289,6 +297,7 @@ public class ComplejoServicio {
 
         nuevoComplejo.setCanchaCounts(request.getCanchaCounts() != null ? new HashMap<>(request.getCanchaCounts()) : new HashMap<>());
         nuevoComplejo.setCanchaPrices(request.getCanchaPrices() != null ? new HashMap<>(request.getCanchaPrices()) : new HashMap<>());
+        nuevoComplejo.setCanchaDurations(normalizarMapaDuraciones(request.getCanchaDurations()));
         nuevoComplejo.setCanchaSurfaces(request.getCanchaSurfaces() != null ? new HashMap<>(request.getCanchaSurfaces()) : new HashMap<>());
         nuevoComplejo.setCanchaIluminacion(request.getCanchaIluminacion() != null ? new HashMap<>(request.getCanchaIluminacion()) : new HashMap<>());
         nuevoComplejo.setCanchaTecho(request.getCanchaTecho() != null ? new HashMap<>(request.getCanchaTecho()) : new HashMap<>());
@@ -385,7 +394,7 @@ public class ComplejoServicio {
         nuevoComplejo.setLatitud(request.getLatitud());
         nuevoComplejo.setLongitud(request.getLongitud());
         nuevoComplejo.setGoogleMapsUrl(request.getGoogleMapsUrl());
-        aplicarCoordsDesdeUrlSiFaltan(nuevoComplejo);
+        sincronizarCoordsDesdeGoogleMapsUrl(nuevoComplejo, true);
         nuevoComplejo.setTelefono(request.getTelefono() != null && !request.getTelefono().isBlank()
                 ? request.getTelefono()
                 : "2634200763");
@@ -451,6 +460,18 @@ public class ComplejoServicio {
         // Canchas maps
         nuevoComplejo.setCanchaCounts(request.getCanchaCounts() != null ? new HashMap<>(request.getCanchaCounts()) : new HashMap<>());
         nuevoComplejo.setCanchaPrices(request.getCanchaPrices() != null ? new HashMap<>(request.getCanchaPrices()) : new HashMap<>());
+        Map<String, Integer> wizardDurations = normalizarMapaDuraciones(request.getCanchaDurations());
+        if (wizardDurations.isEmpty() && !nuevoComplejo.getCanchaCounts().isEmpty()) {
+            for (String tipoKey : nuevoComplejo.getCanchaCounts().keySet()) {
+                String kNorm = tipoKey != null ? tipoKey.toLowerCase() : "";
+                if (kNorm.contains("padel") || kNorm.contains("pádel")) {
+                    wizardDurations.put(tipoKey, 90);
+                } else {
+                    wizardDurations.put(tipoKey, 60);
+                }
+            }
+        }
+        nuevoComplejo.setCanchaDurations(wizardDurations);
         nuevoComplejo.setCanchaPricesPico(request.getCanchaPricesPico() != null ? new HashMap<>(request.getCanchaPricesPico()) : new HashMap<>());
         if (request.getHoraInicioPico() != null && !request.getHoraInicioPico().isBlank()) {
             try { nuevoComplejo.setHoraInicioPico(LocalTime.parse(request.getHoraInicioPico())); } catch (Exception ignored) {}
@@ -616,11 +637,16 @@ public class ComplejoServicio {
         if (complejoDetails.getActivo() != null) complejoExistente.setActivo(complejoDetails.getActivo());
         if (complejoDetails.getDuracionTurnoMinutos() != null) complejoExistente.setDuracionTurnoMinutos(complejoDetails.getDuracionTurnoMinutos());
 
+        String urlAnterior = complejoExistente.getGoogleMapsUrl();
         complejoExistente.setUbicacion(complejoDetails.getUbicacion());
         if (complejoDetails.getLatitud() != null) complejoExistente.setLatitud(complejoDetails.getLatitud());
         if (complejoDetails.getLongitud() != null) complejoExistente.setLongitud(complejoDetails.getLongitud());
         if (complejoDetails.getGoogleMapsUrl() != null) complejoExistente.setGoogleMapsUrl(complejoDetails.getGoogleMapsUrl());
-        aplicarCoordsDesdeUrlSiFaltan(complejoExistente);
+        boolean urlCambio = complejoDetails.getGoogleMapsUrl() != null && !complejoDetails.getGoogleMapsUrl().equals(urlAnterior);
+        sincronizarCoordsDesdeGoogleMapsUrl(complejoExistente, urlCambio);
+        if (complejoDetails.getCanchaDurations() != null) {
+            complejoExistente.setCanchaDurations(normalizarMapaDuraciones(complejoDetails.getCanchaDurations()));
+        }
         complejoExistente.setTelefono(complejoDetails.getTelefono());
         if (complejoDetails.getDescuentoHorarioVallePct() != null) {
             complejoExistente.setDescuentoHorarioVallePct(Math.max(0, Math.min(80, complejoDetails.getDescuentoHorarioVallePct())));
@@ -787,10 +813,18 @@ public class ComplejoServicio {
         if (payload.containsKey("horarioCierre") && payload.get("horarioCierre") != null && !String.valueOf(payload.get("horarioCierre")).isBlank()) {
             c.setHorarioCierre(LocalTime.parse(String.valueOf(payload.get("horarioCierre"))));
         }
+        String urlPrevia = c.getGoogleMapsUrl();
+        Double prevLat = c.getLatitud();
+        Double prevLon = c.getLongitud();
+        boolean mapsUrlActualizada = false;
         if (payload.containsKey("googleMapsUrl")) {
             Object rawUrl = payload.get("googleMapsUrl");
-            c.setGoogleMapsUrl(rawUrl != null && !String.valueOf(rawUrl).isBlank() ? String.valueOf(rawUrl).trim() : null);
+            String cleanUrl = (rawUrl != null && !String.valueOf(rawUrl).isBlank()) ? String.valueOf(rawUrl).trim() : null;
+            mapsUrlActualizada = cleanUrl != null && !cleanUrl.equals(urlPrevia);
+            c.setGoogleMapsUrl(cleanUrl);
         }
+        boolean explicitLat = payload.containsKey("latitud") && payload.get("latitud") != null && !String.valueOf(payload.get("latitud")).isBlank();
+        boolean explicitLon = payload.containsKey("longitud") && payload.get("longitud") != null && !String.valueOf(payload.get("longitud")).isBlank();
         if (payload.containsKey("latitud")) {
             Object latObj = payload.get("latitud");
             c.setLatitud(latObj != null && !String.valueOf(latObj).isBlank() ? Double.valueOf(String.valueOf(latObj)) : null);
@@ -799,7 +833,10 @@ public class ComplejoServicio {
             Object lonObj = payload.get("longitud");
             c.setLongitud(lonObj != null && !String.valueOf(lonObj).isBlank() ? Double.valueOf(String.valueOf(lonObj)) : null);
         }
-        aplicarCoordsDesdeUrlSiFaltan(c);
+        boolean coordsEditadasManualmente = !mapsUrlActualizada
+                && ((explicitLat && !Objects.equals(c.getLatitud(), prevLat))
+                || (explicitLon && !Objects.equals(c.getLongitud(), prevLon)));
+        sincronizarCoordsDesdeGoogleMapsUrl(c, !coordsEditadasManualmente);
 
         if (payload.containsKey("descuentoHorarioVallePct")) {
             Object pctObj = payload.get("descuentoHorarioVallePct");
@@ -847,6 +884,9 @@ public class ComplejoServicio {
         if (payload.containsKey("canchaTecho") && payload.get("canchaTecho") instanceof Map<?, ?> rawTecho) {
             c.setCanchaTecho(extraerMapaBoolean(rawTecho));
         }
+        if (payload.containsKey("canchaDurations") && payload.get("canchaDurations") instanceof Map<?, ?> rawDurations) {
+            c.setCanchaDurations(normalizarMapaDuraciones(rawDurations));
+        }
         return complejoRepositorio.save(c);
     }
 
@@ -872,17 +912,126 @@ public class ComplejoServicio {
         return clean;
     }
 
-    private void aplicarCoordsDesdeUrlSiFaltan(Complejo c) {
-        if ((c.getLatitud() != null && c.getLongitud() != null) || c.getGoogleMapsUrl() == null || c.getGoogleMapsUrl().isBlank()) {
+    private Map<String, Integer> normalizarMapaDuraciones(Map<?, ?> rawMap) {
+        Map<String, Integer> clean = new LinkedHashMap<>();
+        if (rawMap == null) return clean;
+        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                String k = String.valueOf(entry.getKey()).trim();
+                try {
+                    int mins = Integer.parseInt(String.valueOf(entry.getValue()).trim());
+                    if (!k.isEmpty() && mins >= 30 && mins <= 240) {
+                        clean.put(k, mins);
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        return clean;
+    }
+
+    private final HttpClient mapsRedirectClient = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(Duration.ofSeconds(3))
+            .build();
+
+    private void sincronizarCoordsDesdeGoogleMapsUrl(Complejo c, boolean forceOverwriteFromUrl) {
+        if (c == null || c.getGoogleMapsUrl() == null || c.getGoogleMapsUrl().isBlank()) {
             return;
         }
-        java.util.regex.Matcher m = Pattern.compile("(?:@|q=|ll=)(-?\\d+\\.\\d+),\\s*(-?\\d+\\.\\d+)").matcher(c.getGoogleMapsUrl());
-        if (m.find()) {
+        boolean necesita = forceOverwriteFromUrl || c.getLatitud() == null || c.getLongitud() == null;
+        if (!necesita) {
+            return;
+        }
+
+        String rawUrl = c.getGoogleMapsUrl().trim();
+        Matcher shareUrlMatcher = Pattern.compile("https?://\\S+").matcher(rawUrl);
+        if (shareUrlMatcher.find()) {
+            rawUrl = shareUrlMatcher.group();
+            c.setGoogleMapsUrl(rawUrl);
+        }
+        String urlParaParsear = resolverShortUrlMaps(rawUrl);
+
+        double[] coords = extraerCoordenadasDeMapsUrl(urlParaParsear);
+        if (coords == null) {
             try {
-                c.setLatitud(Double.parseDouble(m.group(1)));
-                c.setLongitud(Double.parseDouble(m.group(2)));
+                String decoded = URLDecoder.decode(urlParaParsear, StandardCharsets.UTF_8);
+                coords = extraerCoordenadasDeMapsUrl(decoded);
+            } catch (IllegalArgumentException ignored) {}
+        }
+        if (coords != null) {
+            c.setLatitud(coords[0]);
+            c.setLongitud(coords[1]);
+        }
+    }
+
+    private String resolverShortUrlMaps(String url) {
+        String current = url;
+        for (int hop = 0; hop < 4; hop++) {
+            try {
+                URI uri = URI.create(current);
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+                boolean isShortGoogleHost = "https".equalsIgnoreCase(uri.getScheme())
+                        && (host.equals("maps.app.goo.gl") || host.equals("goo.gl") || host.equals("g.co"));
+                if (!isShortGoogleHost) {
+                    return current;
+                }
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(uri)
+                        .timeout(Duration.ofSeconds(3))
+                        .header("User-Agent", "Mozilla/5.0")
+                        .GET()
+                        .build();
+                HttpResponse<Void> resp = mapsRedirectClient.send(req, HttpResponse.BodyHandlers.discarding());
+                Optional<String> loc = resp.headers().firstValue("Location");
+                if (loc.isPresent() && !loc.get().isBlank()) {
+                    current = uri.resolve(loc.get()).toString();
+                } else {
+                    return current;
+                }
+            } catch (Exception e) {
+                return current;
+            }
+        }
+        return current;
+    }
+
+    private double[] extraerCoordenadasDeMapsUrl(String url) {
+        if (url == null || url.isBlank()) return null;
+        // 1. Prioridad máxima: pin exacto del lugar (!3dLAT!4dLON) por encima de la cámara (@LAT,LON)
+        Matcher pinMatcher = Pattern.compile("!3d(-?\\d+\\.\\d+)!4d(-?\\d+\\.\\d+)").matcher(url);
+        double[] lastPin = null;
+        while (pinMatcher.find()) {
+            try {
+                lastPin = new double[]{
+                        Double.parseDouble(pinMatcher.group(1)),
+                        Double.parseDouble(pinMatcher.group(2))
+                };
             } catch (NumberFormatException ignored) {}
         }
+        if (lastPin != null) return lastPin;
+
+        // 2. Parámetros explícitos q= / ll= / center=
+        Matcher queryMatcher = Pattern.compile("(?:q=|ll=|center=)(-?\\d+\\.\\d+)(?:,|%2C)\\s*(-?\\d+\\.\\d+)", Pattern.CASE_INSENSITIVE).matcher(url);
+        if (queryMatcher.find()) {
+            try {
+                return new double[]{
+                        Double.parseDouble(queryMatcher.group(1)),
+                        Double.parseDouble(queryMatcher.group(2))
+                };
+            } catch (NumberFormatException ignored) {}
+        }
+
+        // 3. Fallback: centro de cámara @LAT,LON
+        Matcher atMatcher = Pattern.compile("@(-?\\d+\\.\\d+),\\s*(-?\\d+\\.\\d+)").matcher(url);
+        if (atMatcher.find()) {
+            try {
+                return new double[]{
+                        Double.parseDouble(atMatcher.group(1)),
+                        Double.parseDouble(atMatcher.group(2))
+                };
+            } catch (NumberFormatException ignored) {}
+        }
+        return null;
     }
 
     private Complejo verificarPropietarioOAdmin(Long complejoId, String callerUsername) {
