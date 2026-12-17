@@ -148,9 +148,9 @@ public class DataSeeder implements ApplicationRunner {
             prices.put("Futbol 5", 26000.0);
             elAlargue.setCanchaPrices(prices);
 
-            elAlargue.setDescuentoHorarioVallePct(15);
-            elAlargue.setHoraInicioValle(LocalTime.of(13, 0));
-            elAlargue.setHoraFinValle(LocalTime.of(17, 0));
+            elAlargue.setDescuentoHorarioVallePct(0);
+            elAlargue.setHoraInicioValle(null);
+            elAlargue.setHoraFinValle(null);
 
             Map<String, String> surfaces = new LinkedHashMap<>();
             surfaces.put("Futbol 5", "Césped Sintético Monofilamento Pro");
