@@ -298,4 +298,82 @@ public class UsuarioServicio implements UserDetailsService {
             log.warn("Intento de eliminar usuario con ID {} fallido: No encontrado.", userId);
         }
     }
+
+    @Transactional(readOnly = true)
+    public List<User> findUsersByComplejoAsignado(Long complejoId) {
+        if (complejoId == null) return List.of();
+        return usuarioRepositorio.findByComplejoAsignadoId(complejoId);
+    }
+
+    @Transactional
+    public User assignUserAsComplexStaff(String email, String nombreCompleto, String encodedPassword, String telefono, Long complejoId) {
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            throw new IllegalArgumentException("Ingresá un correo electrónico válido.");
+        }
+
+        Role userRole = roleRepositorio.findByName(ERole.ROLE_USER)
+                .orElseGet(() -> roleRepositorio.save(new Role(ERole.ROLE_USER)));
+        Role staffRole = roleRepositorio.findByName(ERole.ROLE_CLUB_STAFF)
+                .orElseGet(() -> roleRepositorio.save(new Role(ERole.ROLE_CLUB_STAFF)));
+
+        Optional<User> existingOpt = usuarioRepositorio.findByUsername(cleanEmail);
+        if (existingOpt.isPresent()) {
+            User existing = existingOpt.get();
+            boolean isAdminOrOwner = existing.getRoles().stream().anyMatch(r ->
+                    r.getName() == ERole.ROLE_ADMIN || r.getName() == ERole.ROLE_COMPLEX_OWNER);
+            if (isAdminOrOwner) {
+                throw new IllegalArgumentException("Esa cuenta pertenece a un Administrador o Propietario y no puede reasignarse como empleado.");
+            }
+            Set<Role> roles = new HashSet<>(existing.getRoles() != null ? existing.getRoles() : Set.of());
+            roles.add(userRole);
+            roles.add(staffRole);
+            existing.setRoles(roles);
+            existing.setComplejoAsignadoId(complejoId);
+            existing.setEnabled(true);
+            existing.setCompletoPerfil(true);
+            if (telefono != null && !telefono.isBlank()) {
+                existing.setTelefono(telefono.trim());
+            }
+            return usuarioRepositorio.save(existing);
+        }
+
+        String cleanName = nombreCompleto != null ? nombreCompleto.trim() : "";
+        if (cleanName.length() < 2) {
+            throw new IllegalArgumentException("Para crear una cuenta nueva de empleado debés indicar su nombre completo.");
+        }
+        if (encodedPassword == null || encodedPassword.isBlank()) {
+            throw new IllegalArgumentException("Para crear una cuenta nueva de empleado debés indicar una contraseña inicial.");
+        }
+
+        Set<Role> roles = new HashSet<>();
+        roles.add(userRole);
+        roles.add(staffRole);
+
+        User staffUser = User.builder()
+                .username(cleanEmail)
+                .password(encodedPassword)
+                .nombreCompleto(cleanName)
+                .telefono(telefono != null && !telefono.isBlank() ? telefono.trim() : null)
+                .complejoAsignadoId(complejoId)
+                .roles(roles)
+                .enabled(true)
+                .completoPerfil(true)
+                .build();
+        return usuarioRepositorio.save(staffUser);
+    }
+
+    @Transactional
+    public void removeUserFromComplexStaff(Long userId, Long complejoId) {
+        User user = usuarioRepositorio.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Empleado no encontrado."));
+        if (user.getComplejoAsignadoId() == null || !user.getComplejoAsignadoId().equals(complejoId)) {
+            throw new IllegalArgumentException("El usuario no está asignado a este complejo.");
+        }
+        user.setComplejoAsignadoId(null);
+        if (user.getRoles() != null) {
+            user.getRoles().removeIf(r -> r.getName() == ERole.ROLE_CLUB_STAFF);
+        }
+        usuarioRepositorio.save(user);
+    }
 }

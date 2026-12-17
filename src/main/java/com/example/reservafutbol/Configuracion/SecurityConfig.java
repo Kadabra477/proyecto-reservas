@@ -92,7 +92,7 @@ public class SecurityConfig {
                                 "/", "/index.html", "/static/**", "/uploads/**", "/favicon.ico", "/manifest.json",
                                 "/logo192.png", "/logo512.png",
                                 "/api/auth/**", "/oauth2/**", "/login/oauth2/code/google",
-                                "/api/pagos/**",
+                                "/api/pagos/webhook", "/api/pagos/notification",
                                 "/error", "/error-404"
                         ).permitAll()
 
@@ -104,7 +104,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/torneos/*/equipos").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/cupones/validar").permitAll()
                         .requestMatchers("/api/cupones/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
-                        .requestMatchers(HttpMethod.POST, "/api/lista-espera").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/lista-espera").authenticated()
                         .requestMatchers("/api/lista-espera/mis-alertas").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/lista-espera/**").authenticated()
                         .requestMatchers("/api/lista-espera/complejo/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
@@ -115,7 +115,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/partidos-comunitarios/**").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/partidos-comunitarios/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/reservas/disponibilidad-por-tipo", "/api/reservas/grilla", "/api/reservas/consulta-telefono").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/reservas/crear", "/api/reservas/{id}/comprobante-transferencia").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/reservas/crear", "/api/reservas/{id}/comprobante-transferencia", "/api/pagos/crear-preferencia/**", "/api/pagos/cancelar-intento").authenticated()
+                        .requestMatchers("/api/complejos/*/empleados", "/api/complejos/*/empleados/**").hasAnyRole("ADMIN", "COMPLEX_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/complejos/crear-wizard").permitAll()
                         .requestMatchers("/api/turnos-fijos/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
                         .requestMatchers("/api/cantina/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")

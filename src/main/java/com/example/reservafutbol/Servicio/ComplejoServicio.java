@@ -884,4 +884,71 @@ public class ComplejoServicio {
             } catch (NumberFormatException ignored) {}
         }
     }
+
+    private Complejo verificarPropietarioOAdmin(Long complejoId, String callerUsername) {
+        Complejo complejo = complejoRepositorio.findById(complejoId)
+                .orElseThrow(() -> new IllegalArgumentException("Complejo no encontrado."));
+        User caller = usuarioServicio.findByUsername(callerUsername)
+                .orElseThrow(() -> new SecurityException("Usuario no encontrado."));
+        boolean isAdmin = caller.getRoles().stream().anyMatch(r -> r.getName() == ERole.ROLE_ADMIN);
+        boolean isOwner = caller.getRoles().stream().anyMatch(r -> r.getName() == ERole.ROLE_COMPLEX_OWNER)
+                && complejo.getPropietario() != null
+                && complejo.getPropietario().getId().equals(caller.getId());
+        if (!isAdmin && !isOwner) {
+            throw new SecurityException("Solo el propietario del complejo o un administrador puede gestionar el personal.");
+        }
+        return complejo;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listarEmpleadosComplejo(Long complejoId, String callerUsername) {
+        verificarPropietarioOAdmin(complejoId, callerUsername);
+        return usuarioServicio.findUsersByComplejoAsignado(complejoId).stream()
+                .map(u -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", u.getId());
+                    item.put("email", u.getUsername());
+                    item.put("nombreCompleto", u.getNombreCompleto());
+                    item.put("telefono", u.getTelefono() != null ? u.getTelefono() : "");
+                    item.put("activo", u.isEnabled());
+                    return item;
+                })
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public Map<String, Object> asignarOCrearEmpleado(Long complejoId, Map<String, String> payload, String callerUsername) {
+        Complejo complejo = verificarPropietarioOAdmin(complejoId, callerUsername);
+        String email = payload != null ? payload.get("email") : null;
+        String nombreCompleto = payload != null ? payload.get("nombreCompleto") : null;
+        String rawPassword = payload != null ? payload.get("password") : null;
+        String telefono = payload != null ? payload.get("telefono") : null;
+
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        boolean exists = !cleanEmail.isBlank() && usuarioServicio.findByUsername(cleanEmail).isPresent();
+        String encodedPass = null;
+        if (!exists) {
+            if (rawPassword == null || rawPassword.length() < 6) {
+                throw new IllegalArgumentException("La contraseña inicial del empleado debe tener al menos 6 caracteres.");
+            }
+            encodedPass = passwordEncoder.encode(rawPassword);
+        }
+
+        User assigned = usuarioServicio.assignUserAsComplexStaff(cleanEmail, nombreCompleto, encodedPass, telefono, complejo.getId());
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("id", assigned.getId());
+        resp.put("email", assigned.getUsername());
+        resp.put("nombreCompleto", assigned.getNombreCompleto());
+        resp.put("complejoId", complejo.getId());
+        resp.put("message", exists
+                ? "Empleado vinculado correctamente a " + complejo.getNombre() + "."
+                : "Cuenta de empleado creada y asignada a " + complejo.getNombre() + ".");
+        return resp;
+    }
+
+    @Transactional
+    public void desvincularEmpleado(Long complejoId, Long empleadoId, String callerUsername) {
+        verificarPropietarioOAdmin(complejoId, callerUsername);
+        usuarioServicio.removeUserFromComplexStaff(empleadoId, complejoId);
+    }
 }

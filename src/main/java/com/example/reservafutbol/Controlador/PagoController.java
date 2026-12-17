@@ -19,6 +19,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.ByteArrayInputStream;
@@ -68,8 +70,9 @@ public class PagoController {
      * SEGURIDAD CRÍTICA: Se recalcula estrictamente el monto desde la base de datos (Precio de la cancha)
      * para prevenir la vulnerabilidad de Manipulación de Precios desde el cliente (Price Tampering).
      */
+    @PreAuthorize("isAuthenticated()")
     @PostMapping("/crear-preferencia/{reservaId}")
-    public ResponseEntity<Map<String, String>> crearPreferencia(@PathVariable Long reservaId, @RequestBody(required = false) PagoDTO pagoDTO) {
+    public ResponseEntity<Map<String, String>> crearPreferencia(@PathVariable Long reservaId, @RequestBody(required = false) PagoDTO pagoDTO, Authentication authentication) {
         log.info("POST /api/pagos/crear-preferencia/{} recibido.", reservaId);
         Map<String, String> response = new HashMap<>();
 
@@ -81,6 +84,17 @@ public class PagoController {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
             }
             Reserva reserva = reservaOptional.get();
+            if (authentication != null && authentication.isAuthenticated()) {
+                boolean isStaffOrAdmin = authentication.getAuthorities().stream()
+                        .anyMatch(a -> a.getAuthority().contains("ADMIN") || a.getAuthority().contains("OWNER") || a.getAuthority().contains("STAFF"));
+                boolean isBookingOwner = reserva.getUsuario() != null
+                        && reserva.getUsuario().getUsername() != null
+                        && reserva.getUsuario().getUsername().equalsIgnoreCase(authentication.getName());
+                if (!isStaffOrAdmin && !isBookingOwner) {
+                    response.put("error", "No tenés permiso para gestionar el pago de esta reserva.");
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
+                }
+            }
 
             // ─── RECALCULAR MONTO OFICIAL DESDE LA BASE DE DATOS (NUNCA CONFIAR EN EL FRONTEND) ───
             BigDecimal montoTotalOficial = reserva.getMontoTotal();
@@ -247,6 +261,13 @@ public class PagoController {
                                     log.info("✔ Comprobante PDF enviado a {} para reserva #{}", emailDestino, reservaAprobada.getId());
                                 }
                             }
+                            if (emailService != null && reservaAprobada.getComplejo() != null && reservaAprobada.getComplejo().getPropietario() != null) {
+                                String ownerEmail = reservaAprobada.getComplejo().getPropietario().getUsername();
+                                if (ownerEmail != null && !ownerEmail.isBlank()) {
+                                    emailService.sendNewReservationNotification(reservaAprobada, ownerEmail);
+                                    log.info("✔ Aviso de reserva abonada enviado al complejo {}", ownerEmail);
+                                }
+                            }
                         } catch (Exception ex) {
                             log.error("Error enviando comprobante PDF para reserva #{}: {}", reservaAprobada.getId(), ex.getMessage());
                         }
@@ -279,5 +300,59 @@ public class PagoController {
             log.error("Error al procesar notificación de Mercado Pago: {}", e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error al procesar notificación.");
         }
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/cancelar-intento")
+    public ResponseEntity<?> cancelarIntentoMercadoPago(
+            @RequestBody Map<String, String> payload,
+            Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Debés iniciar sesión."));
+        }
+
+        Long reservaId = null;
+        if (payload != null) {
+            if (payload.get("reservaId") != null && !payload.get("reservaId").isBlank()) {
+                try {
+                    reservaId = Long.parseLong(payload.get("reservaId").trim());
+                } catch (NumberFormatException ignored) {}
+            }
+            if (reservaId == null && payload.get("externalReference") != null) {
+                String ref = payload.get("externalReference").trim().replaceAll("[^0-9]", "");
+                if (!ref.isEmpty()) {
+                    try {
+                        reservaId = Long.parseLong(ref);
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+        }
+
+        if (reservaId == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Referencia de reserva inválida."));
+        }
+
+        Optional<Reserva> optReserva = reservaServicio.obtenerReserva(reservaId);
+        if (optReserva.isEmpty()) {
+            return ResponseEntity.ok(Map.of("status", "ignored"));
+        }
+
+        Reserva reserva = optReserva.get();
+        boolean isOwnerUser = reserva.getUsuario() != null
+                && reserva.getUsuario().getUsername() != null
+                && reserva.getUsuario().getUsername().equalsIgnoreCase(authentication.getName());
+        if (!isOwnerUser) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "No tenés permiso para modificar este intento de pago."));
+        }
+
+        if (!Boolean.TRUE.equals(reserva.getPagada()) && "pendiente_pago_mp".equalsIgnoreCase(reserva.getEstado())) {
+            reserva.setEstado("rechazada_pago_mp");
+            reserva.setBloqueoTemporalHasta(null);
+            reservaRepository.save(reserva);
+            log.info("Intento de pago MP #{} descartado por el usuario {} -> estado rechazada_pago_mp.", reserva.getId(), authentication.getName());
+            return ResponseEntity.ok(Map.of("status", "released", "reservaId", reserva.getId()));
+        }
+
+        return ResponseEntity.ok(Map.of("status", "unchanged", "reservaId", reserva.getId()));
     }
 }

@@ -188,29 +188,14 @@ public class ReservaControlador {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("No es posible reservar en un día u horario que ya pasó.");
         }
 
-        User usuario = null;
-        String username = (authentication != null && authentication.isAuthenticated() && !"anonymousUser".equals(authentication.getName()))
-                ? authentication.getName()
-                : (dto.getEmail() != null && !dto.getEmail().isBlank() ? dto.getEmail().trim() : "invitado@dondejuego.ar");
-
-        java.util.Optional<User> userOpt = usuarioServicio.findByUsername(username);
-        if (userOpt.isPresent()) {
-            usuario = userOpt.get();
-        } else {
-            User guest = new User();
-            guest.setUsername(username);
-            String fullName = ((dto.getNombre() != null ? dto.getNombre().trim() : "") + " " + (dto.getApellido() != null ? dto.getApellido().trim() : "")).trim();
-            guest.setNombreCompleto(!fullName.isEmpty() ? fullName : "Jugador Invitado");
-            guest.setPassword(java.util.UUID.randomUUID().toString());
-            guest.setEnabled(true);
-            try {
-                usuario = usuarioServicio.registerNewUser(guest);
-            } catch (Exception e) {
-                log.warn("Error al registrar usuario invitado '{}': {}", username, e.getMessage());
-                usuario = usuarioServicio.findByUsername(username)
-                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "No se pudo registrar la reserva para el usuario."));
-            }
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getName())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("Debés iniciar sesión con tu cuenta para confirmar una reserva.");
         }
+
+        String username = authentication.getName();
+        User usuario = usuarioServicio.findByUsername(username)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sesión inválida. Iniciá sesión nuevamente."));
 
         Complejo complejo = complejoServicio.buscarComplejoPorId(dto.getComplejoId())
                 .orElseThrow(() -> {

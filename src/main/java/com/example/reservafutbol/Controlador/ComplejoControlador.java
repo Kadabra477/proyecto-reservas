@@ -227,4 +227,48 @@ public class ComplejoControlador {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
     }
+
+    @GetMapping("/{id}/empleados")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPLEX_OWNER')")
+    public ResponseEntity<?> listarEmpleados(@PathVariable Long id, Authentication authentication) {
+        try {
+            return ResponseEntity.ok(complejoServicio.listarEmpleadosComplejo(id, authentication.getName()));
+        } catch (SecurityException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/empleados")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPLEX_OWNER')")
+    public ResponseEntity<?> asignarOCrearEmpleado(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> payload,
+            Authentication authentication) {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(complejoServicio.asignarOCrearEmpleado(id, payload, authentication.getName()));
+        } catch (SecurityException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/{id}/empleados/{userId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPLEX_OWNER')")
+    public ResponseEntity<?> desvincularEmpleado(
+            @PathVariable Long id,
+            @PathVariable Long userId,
+            Authentication authentication) {
+        try {
+            complejoServicio.desvincularEmpleado(id, userId, authentication.getName());
+            return ResponseEntity.noContent().build();
+        } catch (SecurityException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
 }

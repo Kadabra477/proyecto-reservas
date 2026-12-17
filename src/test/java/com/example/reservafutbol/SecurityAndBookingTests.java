@@ -15,7 +15,9 @@ import com.example.reservafutbol.Repositorio.UsuarioRepositorio;
 import com.example.reservafutbol.Servicio.ScheduledJobsService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,9 +27,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SecurityAndBookingTests {
 
     @Autowired
@@ -70,6 +77,119 @@ class SecurityAndBookingTests {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @BeforeAll
+    void setupTestFixtures() {
+        Role userRole = roleRepositorio.findByName(ERole.ROLE_USER).orElseThrow();
+        Role ownerRole = roleRepositorio.findByName(ERole.ROLE_COMPLEX_OWNER).orElseThrow();
+        Role staffRole = roleRepositorio.findByName(ERole.ROLE_CLUB_STAFF).orElseThrow();
+        Role adminRole = roleRepositorio.findByName(ERole.ROLE_ADMIN).orElseThrow();
+
+        User admin = usuarioRepositorio.findByUsername("admin@dondejuego.ar").orElseGet(() ->
+                usuarioRepositorio.save(User.builder()
+                        .username("admin@dondejuego.ar")
+                        .password(passwordEncoder.encode("AdminDondeJuego2026!"))
+                        .nombreCompleto("Admin Test")
+                        .roles(new HashSet<>(Set.of(adminRole, ownerRole, userRole)))
+                        .enabled(true)
+                        .completoPerfil(true)
+                        .build()));
+
+        User owner = usuarioRepositorio.findByUsername("hernandimichele477@gmail.com").orElseGet(() ->
+                usuarioRepositorio.save(User.builder()
+                        .username("hernandimichele477@gmail.com")
+                        .password(passwordEncoder.encode("Hernan1234!"))
+                        .nombreCompleto("Owner Test")
+                        .roles(new HashSet<>(Set.of(ownerRole, userRole)))
+                        .enabled(true)
+                        .completoPerfil(true)
+                        .build()));
+
+        User jugador = usuarioRepositorio.findByUsername("jugador@dondejuego.ar").orElseGet(() ->
+                usuarioRepositorio.save(User.builder()
+                        .username("jugador@dondejuego.ar")
+                        .password(passwordEncoder.encode("Jugador1234!"))
+                        .nombreCompleto("Jugador Test")
+                        .roles(new HashSet<>(Set.of(userRole)))
+                        .enabled(true)
+                        .completoPerfil(true)
+                        .build()));
+
+        Complejo laIsla = complejoRepositorio.findBySlug("la-isla").orElseGet(() -> {
+            Complejo c = new Complejo();
+            c.setNombre("La Isla Predio Deportivo");
+            c.setSlug("la-isla");
+            c.setTipoDeporte("PADEL");
+            c.setActivo(true);
+            c.setDuracionTurnoMinutos(90);
+            c.setPorcentajeSena(50.0);
+            c.setPermiteSena(true);
+            c.setPermitePagoTotal(true);
+            c.setPermiteTransferencia(true);
+            c.setPermiteEfectivo(true);
+            c.setUbicacion("Av. Las Heras 1450, San Martín, Mendoza");
+            c.setTelefono("2634200763");
+            c.setHorarioApertura(LocalTime.of(8, 0));
+            c.setHorarioCierre(LocalTime.of(23, 59));
+            c.setPropietario(owner);
+            c.setCanchaCounts(new HashMap<>(Map.of("Padel", 3, "Futbol 5", 2)));
+            c.setCanchaPrices(new HashMap<>(Map.of("Padel", 32000.0, "Futbol 5", 28000.0)));
+            c.setCanchaPricesPico(new HashMap<>(Map.of("Padel", 36000.0, "Futbol 5", 32000.0)));
+            c.setHoraInicioPico(LocalTime.of(18, 0));
+            c.setHoraFinPico(LocalTime.of(23, 59));
+            c.setDescuentoHorarioVallePct(15);
+            c.setHoraInicioValle(LocalTime.of(13, 0));
+            c.setHoraFinValle(LocalTime.of(17, 0));
+            c.setAdicionalesPrecios(new LinkedHashMap<>(Map.of("Alquiler de Pelota", 2500.0)));
+            c.setServiciosIncluidos(new ArrayList<>(List.of("Estacionamiento Privado")));
+            c.setCanchaIluminacion(new HashMap<>(Map.of("Padel", true, "Futbol 5", true)));
+            c.setCanchaTecho(new HashMap<>(Map.of("Padel", true, "Futbol 5", false)));
+            return complejoRepositorio.save(c);
+        });
+
+        complejoRepositorio.findBySlug("el-alargue").orElseGet(() -> {
+            Complejo c = new Complejo();
+            c.setNombre("El Alargue Fútbol Club");
+            c.setSlug("el-alargue");
+            c.setTipoDeporte("FUTBOL");
+            c.setActivo(true);
+            c.setDuracionTurnoMinutos(60);
+            c.setPorcentajeSena(50.0);
+            c.setPermiteSena(true);
+            c.setPermitePagoTotal(true);
+            c.setPermiteEfectivo(true);
+            c.setUbicacion("Ruta 50 km 1024, San Martín, Mendoza");
+            c.setHorarioApertura(LocalTime.of(10, 0));
+            c.setHorarioCierre(LocalTime.of(23, 59));
+            c.setPropietario(owner);
+            c.setCanchaCounts(new HashMap<>(Map.of("Futbol 5", 8)));
+            c.setCanchaPrices(new HashMap<>(Map.of("Futbol 5", 26000.0)));
+            return complejoRepositorio.save(c);
+        });
+
+        usuarioRepositorio.findByUsername("staff@dondejuego.ar").orElseGet(() ->
+                usuarioRepositorio.save(User.builder()
+                        .username("staff@dondejuego.ar")
+                        .password(passwordEncoder.encode("Staff1234!"))
+                        .nombreCompleto("Staff Test")
+                        .complejoAsignadoId(laIsla.getId())
+                        .roles(new HashSet<>(Set.of(staffRole, userRole)))
+                        .enabled(true)
+                        .completoPerfil(true)
+                        .build()));
+
+        if (torneoRepositorio.findByComplejoIdOrderByFechaInicioDesc(laIsla.getId()).isEmpty()) {
+            torneoRepositorio.save(Torneo.builder()
+                    .complejo(laIsla)
+                    .nombre("Copa Test")
+                    .disciplina("Fútbol 5")
+                    .fechaInicio(LocalDate.now().plusDays(5))
+                    .cantidadEquipos(8)
+                    .precioInscripcion(new BigDecimal("35000"))
+                    .estado("INSCRIPCION")
+                    .build());
+        }
+    }
 
     private String obtenerJwt(String email, String password) throws Exception {
         Map<String, String> body = Map.of("username", email, "password", password);
@@ -559,5 +679,136 @@ class SecurityAndBookingTests {
         // 6. Scheduler de mantenimiento (no arroja errores al correr manualmente)
         scheduledJobsService.expirarBloqueosVencidos();
         scheduledJobsService.enviarRecordatoriosProximos();
+    }
+
+    @Test
+    void unauthenticatedReservationCreationIsRejectedWith401() throws Exception {
+        Complejo laIsla = complejoRepositorio.findBySlug("la-isla").orElseThrow();
+        Map<String, Object> req = Map.of(
+                "complejoId", laIsla.getId(),
+                "tipoCancha", "Futbol 5",
+                "fecha", LocalDate.now().plusDays(2).toString(),
+                "hora", "12:30",
+                "nombre", "Invitado",
+                "apellido", "SinCuenta",
+                "email", "anonimo@test.com",
+                "telefono", "2634112233",
+                "metodoPago", "EFECTIVO",
+                "tipoCobro", "TOTAL"
+        );
+        mockMvc.perform(post("/api/reservas/crear")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void cancelarIntentoMercadoPagoReleasesPendingMpOnlyAndGuardsEfectivo() throws Exception {
+        Complejo elAlargue = complejoRepositorio.findBySlug("el-alargue").orElseThrow();
+        String jugadorToken = obtenerJwt("jugador@dondejuego.ar", "Jugador1234!");
+        String fecha = LocalDate.now().plusDays(6).toString();
+
+        Map<String, Object> mpReq = Map.of(
+                "complejoId", elAlargue.getId(),
+                "tipoCancha", "Futbol 5",
+                "fecha", fecha,
+                "hora", "19:00",
+                "nombre", "Martín",
+                "apellido", "MP",
+                "email", "jugador@dondejuego.ar",
+                "telefono", "2634111111",
+                "metodoPago", "MERCADOPAGO",
+                "tipoCobro", "TOTAL"
+        );
+        MvcResult mpRes = mockMvc.perform(post("/api/reservas/crear")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(mpReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.estado", is("pendiente_pago_mp")))
+                .andReturn();
+        long mpReservaId = objectMapper.readTree(mpRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(post("/api/pagos/cancelar-intento")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"externalReference\":\"RES-" + mpReservaId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("released")));
+
+        mockMvc.perform(get("/api/reservas/" + mpReservaId)
+                        .header("Authorization", "Bearer " + jugadorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado", is("rechazada_pago_mp")));
+
+        Map<String, Object> efReq = Map.of(
+                "complejoId", elAlargue.getId(),
+                "tipoCancha", "Futbol 5",
+                "fecha", fecha,
+                "hora", "20:00",
+                "nombre", "Martín",
+                "apellido", "Efectivo",
+                "email", "jugador@dondejuego.ar",
+                "telefono", "2634111111",
+                "metodoPago", "EFECTIVO",
+                "tipoCobro", "TOTAL"
+        );
+        MvcResult efRes = mockMvc.perform(post("/api/reservas/crear")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(efReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.estado", is("pendiente_pago_efectivo")))
+                .andReturn();
+        long efReservaId = objectMapper.readTree(efRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(post("/api/pagos/cancelar-intento")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reservaId\":\"" + efReservaId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("unchanged")));
+    }
+
+    @Test
+    void ownerCanAssignListAndRemoveComplexStaffEmployee() throws Exception {
+        Complejo elAlargue = complejoRepositorio.findBySlug("el-alargue").orElseThrow();
+        String ownerToken = obtenerJwt("hernandimichele477@gmail.com", "Hernan1234!");
+        String jugadorToken = obtenerJwt("jugador@dondejuego.ar", "Jugador1234!");
+        String empEmail = "nuevo.staff." + System.currentTimeMillis() + "@dondejuego.ar";
+
+        // Jugador común NO puede gestionar empleados
+        mockMvc.perform(post("/api/complejos/" + elAlargue.getId() + "/empleados")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + empEmail + "\",\"nombreCompleto\":\"Staff Ilegal\",\"password\":\"Staff123!\"}"))
+                .andExpect(status().isForbidden());
+
+        // Propietario SÍ puede crear/asignar empleado al complejo
+        MvcResult empRes = mockMvc.perform(post("/api/complejos/" + elAlargue.getId() + "/empleados")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + empEmail + "\",\"nombreCompleto\":\"Lucas Nuevo Staff\",\"password\":\"Staff123!\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email", is(empEmail)))
+                .andReturn();
+        long empId = objectMapper.readTree(empRes.getResponse().getContentAsString()).get("id").asLong();
+
+        // El empleado creado puede consultar los productos/reservas de El Alargue
+        String newStaffToken = obtenerJwt(empEmail, "Staff123!");
+        mockMvc.perform(get("/api/complejos/mis-complejos")
+                        .header("Authorization", "Bearer " + newStaffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].slug", is("el-alargue")));
+
+        // Listar y desvincular empleado
+        mockMvc.perform(get("/api/complejos/" + elAlargue.getId() + "/empleados")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].email", hasItem(empEmail)));
+
+        mockMvc.perform(delete("/api/complejos/" + elAlargue.getId() + "/empleados/" + empId)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isNoContent());
     }
 }

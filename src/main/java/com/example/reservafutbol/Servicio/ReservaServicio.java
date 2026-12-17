@@ -303,21 +303,26 @@ public class ReservaServicio {
         log.info("Reserva creada con ID: {} para complejo '{}' (tipo: '{}'), asignada a: '{}'",
                 reservaGuardada.getId(), complejoAsignado.getNombre(), reserva.getTipoCanchaReservada(), nombreCanchaAsignada);
 
-        try {
-            emailService.sendNewReservationNotification(reservaGuardada, adminEmail);
-            log.info("Notificación de nueva reserva enviada al administrador general ({}).", adminEmail);
-        } catch (Exception e) {
-            log.error("Error al enviar notificación de nueva reserva al administrador general: {}", e.getMessage(), e);
-        }
-
-        if (reserva.getComplejo() != null && reserva.getComplejo().getPropietario() != null) {
-            try {
-                String ownerEmail = reserva.getComplejo().getPropietario().getUsername();
-                emailService.sendNewReservationNotification(reservaGuardada, ownerEmail);
-                log.info("Notificación de nueva reserva enviada al dueño del complejo {}.", ownerEmail);
+        boolean esMpPendiente = "pendiente_pago_mp".equalsIgnoreCase(reservaGuardada.getEstado());
+        if (!esMpPendiente) {
+            if (adminEmail != null && !adminEmail.isBlank()
+                    && !adminEmail.endsWith("@dondejuego.com") && !adminEmail.endsWith("@dondejuego.ar")) {
+                try {
+                    emailService.sendNewReservationNotification(reservaGuardada, adminEmail);
+                    log.info("Notificación de nueva reserva enviada al administrador general ({}).", adminEmail);
+                } catch (Exception e) {
+                    log.error("Error al enviar notificación de nueva reserva al administrador general: {}", e.getMessage(), e);
+                }
             }
-            catch (Exception e) {
-                log.error("Error al enviar notificación de nueva reserva al dueño del complejo: {}", e.getMessage(), e);
+
+            if (reserva.getComplejo() != null && reserva.getComplejo().getPropietario() != null) {
+                try {
+                    String ownerEmail = reserva.getComplejo().getPropietario().getUsername();
+                    emailService.sendNewReservationNotification(reservaGuardada, ownerEmail);
+                    log.info("Notificación de nueva reserva enviada al dueño del complejo {}.", ownerEmail);
+                } catch (Exception e) {
+                    log.error("Error al enviar notificación de nueva reserva al dueño del complejo: {}", e.getMessage(), e);
+                }
             }
         }
 

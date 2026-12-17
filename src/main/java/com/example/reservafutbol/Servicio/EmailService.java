@@ -99,11 +99,11 @@ public class EmailService {
                 + ".subtitle{font-size:14px;color:" + COLOR_MUTED + ";margin:0 0 24px;}"
                 + ".info-card{background:" + COLOR_BG + ";border:1px solid " + COLOR_BORDER + ";"
                 + "border-radius:12px;padding:20px 24px;margin:20px 0;}"
-                + ".info-row{display:flex;justify-content:space-between;padding:8px 0;"
+                + ".info-row{display:table;width:100%;padding:8px 0;"
                 + "border-bottom:1px solid " + COLOR_BORDER + ";font-size:14px;}"
                 + ".info-row:last-child{border-bottom:none;padding-bottom:0;}"
-                + ".info-label{color:" + COLOR_MUTED + ";font-weight:600;}"
-                + ".info-value{color:" + COLOR_TEXT + ";font-weight:700;text-align:right;max-width:60%;}"
+                + ".info-label{display:table-cell;color:" + COLOR_MUTED + ";font-weight:600;vertical-align:top;padding-right:10px;}"
+                + ".info-value{display:table-cell;color:" + COLOR_TEXT + ";font-weight:700;text-align:right;vertical-align:top;}"
                 + ".badge{display:inline-block;background:" + COLOR_PRIMARY + ";color:#fff;"
                 + "font-size:12px;font-weight:700;padding:4px 12px;border-radius:100px;margin-bottom:16px;}"
                 + ".btn{display:inline-block;background:" + COLOR_PRIMARY + ";color:#ffffff !important;"
@@ -152,6 +152,53 @@ public class EmailService {
     private String fmtFecha(Reserva reserva) {
         if (reserva.getFechaHora() == null) return "N/A";
         return reserva.getFechaHora().format(DATE_FORMATTER);
+    }
+
+    private String escapeHtml(String value) {
+        if (value == null) return "";
+        return value.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
+    }
+
+    private String infoRow(String label, String value) {
+        String safeVal = value != null && !value.isBlank() ? escapeHtml(value) : "N/A";
+        return "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-bottom:1px solid " + COLOR_BORDER + ";\">"
+                + "<tr>"
+                + "<td style=\"padding:10px 10px 10px 0;color:" + COLOR_MUTED + ";font-size:13px;font-weight:600;vertical-align:top;\">" + label + "</td>"
+                + "<td style=\"padding:10px 0 10px 10px;color:" + COLOR_TEXT + ";font-size:14px;font-weight:700;text-align:right;vertical-align:top;\">" + safeVal + "</td>"
+                + "</tr>"
+                + "</table>";
+    }
+
+    private String formatMetodoPago(String metodo) {
+        if (metodo == null || metodo.isBlank()) return "A confirmar";
+        return switch (metodo.trim().toUpperCase()) {
+            case "EFECTIVO" -> "Efectivo en el complejo";
+            case "MERCADOPAGO" -> "Mercado Pago";
+            case "TRANSFERENCIA" -> "Transferencia bancaria";
+            default -> metodo.trim();
+        };
+    }
+
+    private String formatUserAgent(String userAgent) {
+        if (userAgent == null || userAgent.isBlank()) return "Navegador web";
+        String ua = userAgent.toLowerCase();
+        String browser = ua.contains("edg/") ? "Microsoft Edge"
+                : ua.contains("opr/") || ua.contains("opera") ? "Opera"
+                : ua.contains("firefox/") ? "Firefox"
+                : ua.contains("chrome/") ? "Google Chrome"
+                : ua.contains("safari/") ? "Safari"
+                : "Navegador web";
+        String os = ua.contains("iphone") ? "iPhone"
+                : ua.contains("ipad") ? "iPad"
+                : ua.contains("android") ? "Android"
+                : ua.contains("windows") ? "Windows"
+                : ua.contains("mac os") ? "Mac"
+                : ua.contains("linux") ? "Linux"
+                : "Equipo";
+        return browser + " · " + os;
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -243,68 +290,64 @@ public class EmailService {
         MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
         helper.setFrom(this.fromAddress);
         helper.setTo(toEmail);
-        helper.setSubject("🏟️ Nueva reserva en " + (reserva.getComplejo() != null ? reserva.getComplejo().getNombre() : "tu complejo") + " — DondeJuego");
+        String complejoNombre = reserva.getComplejo() != null ? reserva.getComplejo().getNombre() : "tu complejo";
+        helper.setSubject("🏟️ Nueva reserva en " + complejoNombre + " — DondeJuego");
 
-        String adminLink = frontendUrl + "/admin";
+        String dashboardLink = frontendUrl + "/dashboard";
 
         // Desglose financiero
         BigDecimal total = reserva.getMontoTotal() != null ? reserva.getMontoTotal() : reserva.getPrecio();
         BigDecimal pagado = reserva.getMontoPagado() != null ? reserva.getMontoPagado() : BigDecimal.ZERO;
         BigDecimal saldo = reserva.getSaldoPendiente() != null ? reserva.getSaldoPendiente() : BigDecimal.ZERO;
         String tipoCobro = "SENA".equalsIgnoreCase(reserva.getTipoCobro()) ? "Seña online" : "Pago total";
-        String metodo = reserva.getMetodoPago() != null ? reserva.getMetodoPago().toUpperCase() : "N/A";
+        String metodoLegible = formatMetodoPago(reserva.getMetodoPago());
 
-        String content = htmlHeader("Nueva reserva recibida en " + (reserva.getComplejo() != null ? reserva.getComplejo().getNombre() : "tu complejo"))
+        StringBuilder rows = new StringBuilder();
+        rows.append(infoRow("🆔 Reserva", "#" + reserva.getId()));
+        rows.append(infoRow("🏟️ Complejo", complejoNombre));
+        rows.append(infoRow("⚽ Cancha / Tipo", reserva.getNombreCanchaAsignada() != null ? reserva.getNombreCanchaAsignada() : reserva.getTipoCanchaReservada()));
+        rows.append(infoRow("📅 Fecha y Hora", fmtFecha(reserva) + " hs"));
+        rows.append(infoRow("👤 Jugador / Cliente", reserva.getCliente()));
+        rows.append(infoRow("📞 WhatsApp / Teléfono", reserva.getTelefono()));
+        rows.append(infoRow("💳 Medio de Pago", metodoLegible + " · " + tipoCobro));
+        if (reserva.getAdicionalesSeleccionados() != null && !reserva.getAdicionalesSeleccionados().isBlank()) {
+            rows.append(infoRow("🎁 Extras incluidos", reserva.getAdicionalesSeleccionados()));
+        }
+        if (reserva.getCodigoCupon() != null && !reserva.getCodigoCupon().isBlank()) {
+            rows.append(infoRow("🎟️ Cupón aplicado", reserva.getCodigoCupon()));
+        }
+
+        StringBuilder breakdownRows = new StringBuilder();
+        if (pagado.compareTo(BigDecimal.ZERO) > 0) {
+            breakdownRows.append(infoRow("✅ Monto ya abonado", fmt(pagado)));
+        }
+        if (saldo.compareTo(BigDecimal.ZERO) > 0) {
+            breakdownRows.append(infoRow("⏳ Saldo pendiente en cancha", fmt(saldo)));
+        }
+
+        String content = htmlHeader("Nueva reserva recibida en " + escapeHtml(complejoNombre))
                 + "<div class=\"badge\">📋 Nueva Reserva #" + reserva.getId() + "</div>"
                 + "<h1 class=\"title\">¡Tenés una nueva reserva!</h1>"
-                + "<p class=\"subtitle\">Se realizó una nueva reserva para " 
-                + (reserva.getComplejo() != null ? reserva.getComplejo().getNombre() : "tu complejo") + ".</p>"
+                + "<p class=\"subtitle\">Se registró una nueva reserva para <strong>" + escapeHtml(complejoNombre) + "</strong>.</p>"
 
-                // Info de la reserva
                 + "<div class=\"info-card\">"
-                + "<div class=\"info-row\">"
-                + "<span class=\"info-label\">🆔 ID Reserva</span><span class=\"info-value\">#" + reserva.getId() + "</span>"
-                + "</div><div class=\"info-row\">"
-                + "<span class=\"info-label\">🏟️ Complejo</span>"
-                + "<span class=\"info-value\">" + (reserva.getComplejo() != null ? reserva.getComplejo().getNombre() : "N/A") + "</span>"
-                + "</div><div class=\"info-row\">"
-                + "<span class=\"info-label\">⚽ Cancha</span>"
-                + "<span class=\"info-value\">" + (reserva.getTipoCanchaReservada() != null ? reserva.getTipoCanchaReservada() : "N/A") + "</span>"
-                + "</div><div class=\"info-row\">"
-                + "<span class=\"info-label\">📅 Fecha y Hora</span>"
-                + "<span class=\"info-value\">" + fmtFecha(reserva) + "</span>"
-                + "</div><div class=\"info-row\">"
-                + "<span class=\"info-label\">👤 Cliente</span>"
-                + "<span class=\"info-value\">" + (reserva.getCliente() != null ? reserva.getCliente() : "N/A") + "</span>"
-                + "</div><div class=\"info-row\">"
-                + "<span class=\"info-label\">📞 Teléfono</span>"
-                + "<span class=\"info-value\">" + (reserva.getTelefono() != null ? reserva.getTelefono() : "N/A") + "</span>"
-                + "</div><div class=\"info-row\">"
-                + "<span class=\"info-label\">💳 Método</span>"
-                + "<span class=\"info-value\">" + metodo + " (" + tipoCobro + ")</span>"
-                + "</div>"
+                + rows
                 + "</div>"
 
-                // Desglose financiero
                 + "<div class=\"amount-box\">"
-                + "<div class=\"amount-label\">💵 Monto Total de la Reserva</div>"
+                + "<div class=\"amount-label\">💵 Monto Total del Turno</div>"
                 + "<div class=\"amount-value\">" + fmt(total) + "</div>"
                 + "</div>"
 
-                + (pagado.compareTo(BigDecimal.ZERO) > 0 ?
-                "<div class=\"info-card\"><div class=\"info-row\">"
-                + "<span class=\"info-label\">✅ Monto ya abonado</span><span class=\"info-value\">" + fmt(pagado) + "</span>"
-                + "</div><div class=\"info-row\">"
-                + "<span class=\"info-label\">⏳ Saldo pendiente en cancha</span><span class=\"info-value\">" + fmt(saldo) + "</span>"
-                + "</div></div>" : "")
+                + (breakdownRows.length() > 0 ? "<div class=\"info-card\">" + breakdownRows + "</div>" : "")
 
                 + (saldo.compareTo(BigDecimal.ZERO) > 0 ?
                 "<div class=\"saldo-box\">"
-                + "⚠️ El cliente debe abonar <strong>" + fmt(saldo) + "</strong> al llegar al complejo."
+                + "⚠️ El jugador debe abonar <strong>" + fmt(saldo) + "</strong> (" + escapeHtml(metodoLegible) + ") al llegar al complejo."
                 + "</div>" : "")
 
                 + "<div style=\"text-align:center;\">"
-                + "<a href=\"" + adminLink + "\" class=\"btn\">🏟️ Ver en el Panel Admin</a>"
+                + "<a href=\"" + dashboardLink + "\" class=\"btn\">🏟️ Ver en el Panel del Complejo</a>"
                 + "</div>"
                 + htmlFooter();
 
@@ -512,12 +555,11 @@ public class EmailService {
             String content = htmlHeader("Nuevo inicio de sesión detectado")
                     + "<div class=\"badge\" style=\"background:#3b82f6;color:#ffffff;\">ℹ️ Actividad de Cuenta</div>"
                     + "<h1 class=\"title\">Nuevo inicio de sesión</h1>"
-                    + "<p class=\"subtitle\">Detectamos un inicio de sesión en tu cuenta de DondeJuego.</p>"
+                    + "<p class=\"subtitle\">Detectamos un ingreso en tu cuenta de DondeJuego.</p>"
                     + "<div class=\"info-card\">"
-                    + "<div class=\"info-row\"><span class=\"info-label\">👤 Usuario:</span><span class=\"info-value\">" + to + "</span></div>"
-                    + "<div class=\"info-row\"><span class=\"info-label\">📅 Fecha y hora:</span><span class=\"info-value\">" + java.time.LocalDateTime.now().format(DATE_FORMATTER) + "</span></div>"
-                    + "<div class=\"info-row\"><span class=\"info-label\">🌐 Dirección IP:</span><span class=\"info-value\">" + (ipAddress != null ? ipAddress : "Local") + "</span></div>"
-                    + "<div class=\"info-row\"><span class=\"info-label\">💻 Dispositivo / Navegador:</span><span class=\"info-value\">" + (userAgent != null && userAgent.length() > 50 ? userAgent.substring(0, 50) + "..." : userAgent) + "</span></div>"
+                    + infoRow("👤 Cuenta", to)
+                    + infoRow("📅 Fecha y hora", java.time.LocalDateTime.now().format(DATE_FORMATTER) + " hs")
+                    + infoRow("💻 Dispositivo", formatUserAgent(userAgent))
                     + "</div>"
                     + "<p style=\"font-size:13px;color:#64748b;\">Si reconocés esta actividad, podés ignorar este correo con tranquilidad.</p>"
                     + htmlFooter();

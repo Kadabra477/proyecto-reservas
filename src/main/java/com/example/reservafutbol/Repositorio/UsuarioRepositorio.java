@@ -17,4 +17,5 @@ public interface UsuarioRepositorio extends JpaRepository<User, Long> {
     Optional<User> findByResetPasswordToken(String token);
     List<User> findAllByEnabled(boolean enabled);
     List<User> findByRolesContaining(Role role);
+    List<User> findByComplejoAsignadoId(Long complejoAsignadoId);
 }
