@@ -67,7 +67,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "127.0.0.1:3080:80"
+      - "127.0.0.1:8081:80"
 
   evolution-redis:
     image: redis:7-alpine
@@ -90,7 +90,7 @@ services:
       - evolution_db_data:/var/lib/postgresql/data
 
   evolution-api:
-    image: atendai/evolution-api:v2.1.1
+    image: evoapicloud/evolution-api:v2.3.8
     container_name: evolution-api
     restart: always
     profiles: ["whatsapp"]
