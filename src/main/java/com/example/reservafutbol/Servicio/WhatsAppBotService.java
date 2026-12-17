@@ -597,8 +597,8 @@ public class WhatsAppBotService {
                 if (libresTexto.isEmpty()) {
                     sb.append("Sin cupos libres restantes.\n");
                 } else {
-                    sb.append(String.join(" · ", libresTexto.subList(0, Math.min(8, libresTexto.size()))));
-                    if (libresTexto.size() > 8) sb.append(" *(+" + (libresTexto.size() - 8) + " más)*");
+                    sb.append(String.join(" · ", libresTexto.subList(0, Math.min(12, libresTexto.size()))));
+                    if (libresTexto.size() > 12) sb.append(" *(+" + (libresTexto.size() - 12) + " más)*");
                     sb.append("\n");
                 }
             }
@@ -633,24 +633,33 @@ public class WhatsAppBotService {
                                                     LocalDate fecha, LocalDate hoyArg, LocalTime horaActual) {
         LocalTime apertura = complejo.getHorarioApertura() != null ? complejo.getHorarioApertura() : LocalTime.of(9, 0);
         LocalTime cierre = complejo.getHorarioCierre() != null ? complejo.getHorarioCierre() : LocalTime.of(23, 59);
-        int duracionMin = (complejo.getDuracionTurnoMinutos() != null && complejo.getDuracionTurnoMinutos() > 0)
+        int duracionMin = (complejo.getDuracionTurnoMinutos() != null && complejo.getDuracionTurnoMinutos() >= 30)
                 ? complejo.getDuracionTurnoMinutos()
                 : 60;
 
+        int aperturaMins = apertura.getHour() * 60 + apertura.getMinute();
+        int cierreMins = cierre.getHour() * 60 + cierre.getMinute();
+        if (cierre.getHour() == 23 && cierre.getMinute() >= 55) {
+            cierreMins = 24 * 60;
+        } else if (cierreMins <= aperturaMins) {
+            cierreMins += 24 * 60;
+        }
+
         List<Reserva> ocupadas = reservaRepositorio.findOccupiedSlotsByComplejoAndTipoCanchaAndDate(complejo.getId(), tipoCancha, fecha);
         List<String> libres = new ArrayList<>();
-        LocalTime cursor = apertura;
 
-        for (int iter = 0; iter < 48; iter++) {
-            LocalTime slotEnd = cursor.plusMinutes(duracionMin);
-            if (!cierre.equals(LocalTime.of(23, 59)) && cursor.isAfter(cierre)) break;
-            if (fecha.equals(hoyArg) && !cursor.isAfter(horaActual)) {
-                cursor = slotEnd;
-                if (!cursor.isAfter(apertura)) break;
+        for (int startMins = aperturaMins; startMins + duracionMin <= cierreMins; startMins += duracionMin) {
+            int sHour = (startMins / 60) % 24;
+            int sMin = startMins % 60;
+            LocalTime slotInicio = LocalTime.of(sHour, sMin);
+            boolean cruceDia = startMins >= 24 * 60;
+
+            if (!cruceDia && fecha.equals(hoyArg) && !slotInicio.isAfter(horaActual)) {
                 continue;
             }
 
-            LocalDateTime slotStartDt = LocalDateTime.of(fecha, cursor);
+            LocalDate slotDate = cruceDia ? fecha.plusDays(1) : fecha;
+            LocalDateTime slotStartDt = LocalDateTime.of(slotDate, slotInicio);
             LocalDateTime slotEndDt = slotStartDt.plusMinutes(duracionMin);
             long cantOcupadas = ocupadas.stream()
                     .filter(r -> {
@@ -662,11 +671,8 @@ public class WhatsAppBotService {
 
             int disponibles = Math.max(0, totalCanchas - (int) cantOcupadas);
             if (disponibles > 0) {
-                libres.add(cursor.toString().substring(0, 5) + "hs (" + disponibles + ")");
+                libres.add(String.format("%02d:%02dhs (%d)", sHour, sMin, disponibles));
             }
-            LocalTime next = cursor.plusMinutes(duracionMin);
-            if (!next.isAfter(cursor) || next.equals(LocalTime.MIDNIGHT)) break;
-            cursor = next;
         }
         return libres;
     }

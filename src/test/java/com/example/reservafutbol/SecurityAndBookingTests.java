@@ -898,6 +898,21 @@ class SecurityAndBookingTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply", containsString("Google Maps")));
 
+        // Verificar que horarios con cierre 00:00 (medianoche) devuelven cupos libres reales y no "Sin cupos"
+        Complejo elAlargue = complejoRepositorio.findBySlug("el-alargue").orElseThrow();
+        elAlargue.setHorarioApertura(LocalTime.of(14, 0));
+        elAlargue.setHorarioCierre(LocalTime.MIDNIGHT);
+        complejoRepositorio.save(elAlargue);
+
+        mockMvc.perform(post("/api/whatsapp/simular")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mensaje\":\"2\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply", containsString("14:00hs")))
+                .andExpect(jsonPath("$.reply", containsString("21:00hs")))
+                .andExpect(jsonPath("$.reply", containsString("23:00hs")));
+
         // Ignorar mensajes de grupos
         String groupPayload = objectMapper.writeValueAsString(Map.of(
                 "event", "messages.upsert",
