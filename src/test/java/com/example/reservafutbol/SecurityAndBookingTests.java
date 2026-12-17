@@ -913,6 +913,70 @@ class SecurityAndBookingTests {
                 .andExpect(jsonPath("$.reply", containsString("21:00hs")))
                 .andExpect(jsonPath("$.reply", containsString("23:00hs")));
 
+        // Verificar que MIS TURNOS ignora reservas rechazadas/abandonadas de MP (rechazada_pago_mp)
+        // y solo muestra turnos activos reales asociados al número
+        String fechaBotTest = LocalDate.now().plusDays(8).toString();
+        Map<String, Object> mpAbandonadoReq = Map.of(
+                "complejoId", elAlargue.getId(),
+                "tipoCancha", "Futbol 5",
+                "fecha", fechaBotTest,
+                "hora", "19:00",
+                "nombre", "Bot",
+                "apellido", "Abandonado",
+                "email", "jugador@dondejuego.ar",
+                "telefono", "5492634999888",
+                "metodoPago", "MERCADOPAGO",
+                "tipoCobro", "TOTAL"
+        );
+        MvcResult abandonRes = mockMvc.perform(post("/api/reservas/crear")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(mpAbandonadoReq)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long abandonId = objectMapper.readTree(abandonRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(post("/api/pagos/cancelar-intento")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"externalReference\":\"RES-" + abandonId + "\"}"))
+                .andExpect(status().isOk());
+
+        // Ni en rechazada_pago_mp debe figurar en "5 / MIS TURNOS"
+        mockMvc.perform(post("/api/whatsapp/simular")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mensaje\":\"5\",\"telefono\":\"2634999888\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply", containsString("no encontramos turnos próximos")));
+
+        // Turno en EFECTIVO sí debe aparecer en "5 / MIS TURNOS"
+        Map<String, Object> efectivoActivoReq = Map.of(
+                "complejoId", elAlargue.getId(),
+                "tipoCancha", "Futbol 5",
+                "fecha", fechaBotTest,
+                "hora", "20:00",
+                "nombre", "Bot",
+                "apellido", "Activo",
+                "email", "jugador@dondejuego.ar",
+                "telefono", "5492634999888",
+                "metodoPago", "EFECTIVO",
+                "tipoCobro", "TOTAL"
+        );
+        mockMvc.perform(post("/api/reservas/crear")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(efectivoActivoReq)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/whatsapp/simular")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mensaje\":\"5\",\"telefono\":\"2634999888\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply", containsString("El Alargue")))
+                .andExpect(jsonPath("$.reply", containsString("20:00")));
+
         // Ignorar mensajes de grupos
         String groupPayload = objectMapper.writeValueAsString(Map.of(
                 "event", "messages.upsert",

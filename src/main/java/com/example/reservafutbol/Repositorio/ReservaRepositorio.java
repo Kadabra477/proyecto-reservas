@@ -107,7 +107,8 @@ public interface ReservaRepositorio extends JpaRepository<Reserva, Long> {
     List<Reserva> findBloqueosTempVencidos(@Param("ahora") LocalDateTime ahora);
 
     @EntityGraph(attributePaths = {"usuario", "complejo"})
-    @Query("SELECT r FROM Reserva r WHERE r.telefono LIKE %:phoneSuffix% AND LOWER(r.estado) NOT IN ('cancelada', 'rechazada')")
+    @Query("SELECT r FROM Reserva r WHERE r.telefono LIKE %:phoneSuffix% AND " +
+           "LOWER(r.estado) IN ('confirmada', 'pagada', 'pagada_total', 'seniada', 'pendiente_pago_efectivo', 'pendiente_verificacion_transferencia')")
     List<Reserva> findActivasByTelefonoSuffix(@Param("phoneSuffix") String phoneSuffix);
 
     @EntityGraph(attributePaths = {"usuario", "complejo"})
