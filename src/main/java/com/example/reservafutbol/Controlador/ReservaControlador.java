@@ -327,7 +327,7 @@ public class ReservaControlador {
                 }
             }
 
-            String adminUsername = authentication != null ? authentication.getName() : "admin@dondejuego.ar";
+            String adminUsername = authentication != null ? authentication.getName() : "admin@dondejuego.tech";
             User adminUser = usuarioServicio.findByUsername(adminUsername).orElse(null);
 
             Reserva reserva = new Reserva();

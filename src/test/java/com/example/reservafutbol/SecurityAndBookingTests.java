@@ -811,4 +811,59 @@ class SecurityAndBookingTests {
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isNoContent());
     }
+
+    @Test
+    void whatsappBotWebhookRepliesWithLiveSlotsAndSecuresEstadoEndpoint() throws Exception {
+        String jugadorToken = obtenerJwt("jugador@dondejuego.ar", "Jugador1234!");
+        String ownerToken = obtenerJwt("hernandimichele477@gmail.com", "Hernan1234!");
+
+        // Un jugador común no puede consultar configuración/estado del bot del complejo
+        mockMvc.perform(get("/api/whatsapp/estado")
+                        .header("Authorization", "Bearer " + jugadorToken))
+                .andExpect(status().isForbidden());
+
+        // El dueño sí puede consultar estado del bot
+        mockMvc.perform(get("/api/whatsapp/estado")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.instance", is("dondejuego")));
+
+        // Simular mensaje entrante de WhatsApp consultando turnos disponibles para mañana
+        String webhookPayload = objectMapper.writeValueAsString(Map.of(
+                "event", "messages.upsert",
+                "data", Map.of(
+                        "pushName", "Hernan",
+                        "key", Map.of(
+                                "remoteJid", "5492634200763@s.whatsapp.net",
+                                "fromMe", false
+                        ),
+                        "message", Map.of(
+                                "conversation", "Hola, horarios para mañana"
+                        )
+                )
+        ));
+
+        mockMvc.perform(post("/api/whatsapp/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(webhookPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("replied")))
+                .andExpect(jsonPath("$.replyPreview", containsString("Tito")))
+                .andExpect(jsonPath("$.replyPreview", containsString("El Alargue")))
+                .andExpect(jsonPath("$.replyPreview", containsString("el-alargue")));
+
+        // Ignorar mensajes de grupos
+        String groupPayload = objectMapper.writeValueAsString(Map.of(
+                "event", "messages.upsert",
+                "data", Map.of(
+                        "key", Map.of("remoteJid", "123456789@g.us", "fromMe", false),
+                        "message", Map.of("conversation", "Hola")
+                )
+        ));
+        mockMvc.perform(post("/api/whatsapp/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(groupPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("ignored_sender")));
+    }
 }

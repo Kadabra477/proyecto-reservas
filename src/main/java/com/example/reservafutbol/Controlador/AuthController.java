@@ -215,7 +215,7 @@ public class AuthController {
         if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
             return ResponseEntity.badRequest().body(Map.of(
                 "code", "INVALID_EMAIL",
-                "message", "Ingresá un correo electrónico válido (ej: usuario@dondejuego.ar)."
+                "message", "Ingresá un correo electrónico válido (ej: usuario@dondejuego.tech)."
             ));
         }
 

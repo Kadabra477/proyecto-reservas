@@ -9,6 +9,7 @@ import com.example.reservafutbol.Servicio.MercadoPagoService;
 import com.example.reservafutbol.Servicio.PagoServicio;
 import com.example.reservafutbol.Servicio.PdfGeneratorService;
 import com.example.reservafutbol.Servicio.ReservaServicio;
+import com.example.reservafutbol.Servicio.WhatsAppBotService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mercadopago.exceptions.MPApiException;
 import com.mercadopago.exceptions.MPException;
@@ -64,6 +65,9 @@ public class PagoController {
 
     @Autowired(required = false)
     private EmailService emailService;
+
+    @Autowired(required = false)
+    private WhatsAppBotService whatsAppBotService;
 
     /**
      * Creación de preferencia de Mercado Pago.
@@ -267,6 +271,9 @@ public class PagoController {
                                     emailService.sendNewReservationNotification(reservaAprobada, ownerEmail);
                                     log.info("✔ Aviso de reserva abonada enviado al complejo {}", ownerEmail);
                                 }
+                            }
+                            if (whatsAppBotService != null) {
+                                whatsAppBotService.notificarReservaConfirmada(reservaAprobada);
                             }
                         } catch (Exception ex) {
                             log.error("Error enviando comprobante PDF para reserva #{}: {}", reservaAprobada.getId(), ex.getMessage());

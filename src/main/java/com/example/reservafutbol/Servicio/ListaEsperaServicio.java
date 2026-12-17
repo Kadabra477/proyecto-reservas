@@ -37,6 +37,9 @@ public class ListaEsperaServicio {
     @Autowired(required = false)
     private EmailService emailService;
 
+    @Autowired(required = false)
+    private WhatsAppBotService whatsAppBotService;
+
     @Transactional
     public ListaEsperaTurno anotar(Long complejoId, String tipoCancha, LocalDate fecha, LocalTime hora,
                                    String nombreCliente, String email, String telefono, String requesterUsername) {
@@ -115,6 +118,9 @@ public class ListaEsperaServicio {
                         fechaHoraTexto,
                         item.getNombreCliente()
                 );
+            }
+            if (whatsAppBotService != null) {
+                whatsAppBotService.notificarCupoLiberadoListaEspera(item, reservaLiberada.getComplejo(), fechaHoraTexto);
             }
         }
         log.info("Lista de espera notificada ({} jugadores) por liberación de {} el {} {} en {}",

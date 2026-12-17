@@ -136,7 +136,7 @@ public class EmailService {
         return "</div>"
                 + "<div class=\"footer\">"
                 + "<p>© " + java.time.Year.now().getValue() + " <strong>DondeJuego</strong> — La plataforma argentina de reservas deportivas.</p>"
-                + "<p>¿Dudas? Escribinos por <a href=\"https://wa.me/5491100000000\">WhatsApp</a> "
+                + "<p>¿Dudas? Escribinos por <a href=\"https://wa.me/5492634200763\">WhatsApp</a> "
                 + "o visitá <a href=\"" + frontendUrl + "\">" + frontendUrl + "</a></p>"
                 + "<p style=\"margin-top:12px;font-size:11px;\">Si no realizaste esta acción, ignorá este correo.</p>"
                 + "</div></div></body></html>";

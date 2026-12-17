@@ -65,6 +65,9 @@ public class ReservaServicio {
     @Autowired(required = false)
     private CuponDescuentoServicio cuponDescuentoServicio;
 
+    @Autowired(required = false)
+    private WhatsAppBotService whatsAppBotService;
+
     @Value("${admin.email}")
     private String adminEmail;
 
@@ -306,7 +309,7 @@ public class ReservaServicio {
         boolean esMpPendiente = "pendiente_pago_mp".equalsIgnoreCase(reservaGuardada.getEstado());
         if (!esMpPendiente) {
             if (adminEmail != null && !adminEmail.isBlank()
-                    && !adminEmail.endsWith("@dondejuego.com") && !adminEmail.endsWith("@dondejuego.ar")) {
+                    && !adminEmail.endsWith("@dondejuego.com") && !adminEmail.endsWith("@dondejuego.ar") && !adminEmail.endsWith("@dondejuego.tech")) {
                 try {
                     emailService.sendNewReservationNotification(reservaGuardada, adminEmail);
                     log.info("Notificación de nueva reserva enviada al administrador general ({}).", adminEmail);
@@ -323,6 +326,10 @@ public class ReservaServicio {
                 } catch (Exception e) {
                     log.error("Error al enviar notificación de nueva reserva al dueño del complejo: {}", e.getMessage(), e);
                 }
+            }
+
+            if (whatsAppBotService != null) {
+                whatsAppBotService.notificarReservaConfirmada(reservaGuardada);
             }
         }
 
@@ -765,7 +772,11 @@ public class ReservaServicio {
         String nota = "Transferencia aprobada por " + approverUsername + " el " + LocalDateTime.now();
         reserva.setNotasAdmin(reserva.getNotasAdmin() == null ? nota : reserva.getNotasAdmin() + " | " + nota);
 
-        return reservaRepositorio.save(reserva);
+        Reserva guardada = reservaRepositorio.save(reserva);
+        if (whatsAppBotService != null) {
+            whatsAppBotService.notificarReservaConfirmada(guardada);
+        }
+        return guardada;
     }
 
     @Transactional
@@ -884,6 +895,10 @@ public class ReservaServicio {
                 } catch (Exception e) {
                     log.warn("No se pudo enviar email de suspensión a {}: {}", emailDestino, e.getMessage());
                 }
+            }
+
+            if (whatsAppBotService != null) {
+                whatsAppBotService.notificarSuspensionLluvia(guardada, motivoFinal);
             }
 
             // Generar enlace WhatsApp

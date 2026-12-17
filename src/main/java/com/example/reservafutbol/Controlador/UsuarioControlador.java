@@ -290,12 +290,12 @@ public class UsuarioControlador {
             int eliminados = 0;
             for (User u : allUsers) {
                 String uname = u.getUsername() != null ? u.getUsername().toLowerCase().trim() : "";
-                if (!uname.equals("admin@dondejuego.ar") && !uname.contains("hernandimichele")) {
+                if (!uname.equals("elalarguecomplejo@gmail.com") && !uname.contains("hernandimichele")) {
                     usuarioRepositorio.delete(u);
                     eliminados++;
                 }
             }
-            log.info("Usuarios de prueba eliminados: {}. Conservados: admin@dondejuego.ar y hernandimichele.", eliminados);
+            log.info("Usuarios de prueba eliminados: {}. Conservados: elalarguecomplejo@gmail.com y hernandimichele.", eliminados);
         }
         return ResponseEntity.ok(Map.of(
             "status", "success",

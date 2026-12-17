@@ -28,6 +28,9 @@ public class ScheduledJobsService {
     @Autowired(required = false)
     private EmailService emailService;
 
+    @Autowired(required = false)
+    private WhatsAppBotService whatsAppBotService;
+
     @Scheduled(fixedDelay = 300000)
     @Transactional
     public int expirarBloqueosVencidos() {
@@ -68,6 +71,9 @@ public class ScheduledJobsService {
             if (email != null && !email.isBlank() && emailService != null) {
                 emailService.sendReservationReminderNotification(email, r);
                 enviados++;
+            }
+            if (whatsAppBotService != null) {
+                whatsAppBotService.notificarRecordatorioTurno(r);
             }
         }
         if (enviados > 0) {

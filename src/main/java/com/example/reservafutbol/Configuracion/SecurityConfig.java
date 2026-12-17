@@ -93,6 +93,7 @@ public class SecurityConfig {
                                 "/logo192.png", "/logo512.png",
                                 "/api/auth/**", "/oauth2/**", "/login/oauth2/code/google",
                                 "/api/pagos/webhook", "/api/pagos/notification",
+                                "/api/whatsapp/webhook",
                                 "/error", "/error-404"
                         ).permitAll()
 
@@ -117,6 +118,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/reservas/disponibilidad-por-tipo", "/api/reservas/grilla", "/api/reservas/consulta-telefono").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/reservas/crear", "/api/reservas/{id}/comprobante-transferencia", "/api/pagos/crear-preferencia/**", "/api/pagos/cancelar-intento").authenticated()
                         .requestMatchers("/api/complejos/*/empleados", "/api/complejos/*/empleados/**").hasAnyRole("ADMIN", "COMPLEX_OWNER")
+                        .requestMatchers("/api/whatsapp/**").hasAnyRole("ADMIN", "COMPLEX_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/complejos/crear-wizard").permitAll()
                         .requestMatchers("/api/turnos-fijos/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
                         .requestMatchers("/api/cantina/**").hasAnyRole("ADMIN", "COMPLEX_OWNER", "CLUB_STAFF")
@@ -171,8 +173,13 @@ public class SecurityConfig {
         config.setAllowedOriginPatterns(List.of(
                 "http://localhost:*",
                 "http://127.0.0.1:*",
+                "http://*.localhost:*",
                 "http://192.168.*:*",
                 "http://10.*:*",
+                "https://dondejuego.tech",
+                "https://*.dondejuego.tech",
+                "http://dondejuego.tech",
+                "http://*.dondejuego.tech",
                 frontendUrl != null ? frontendUrl : "http://localhost:3000",
                 backendUrlBase != null ? backendUrlBase : "http://localhost:8080"
         ));

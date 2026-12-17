@@ -34,17 +34,25 @@ services:
       MERCADO_PAGO_ACCESS_TOKEN: ${MERCADO_PAGO_ACCESS_TOKEN:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dummy-google-client-id}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dummy-google-client-secret}
-      BACKEND_URL: ${BACKEND_URL:-https://dondejuego.ar}
-      FRONTEND_URL: ${FRONTEND_URL:-https://dondejuego.ar}
+      BACKEND_URL: ${BACKEND_URL:-https://dondejuego.tech}
+      FRONTEND_URL: ${FRONTEND_URL:-https://dondejuego.tech}
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
-      SENDGRID_FROM_EMAIL: ${SENDGRID_FROM_EMAIL:-notificaciones@dondejuego.ar}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@dondejuego.ar}
+      SENDGRID_FROM_EMAIL: ${SENDGRID_FROM_EMAIL:-notificaciones@send.dondejuego.tech}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-elalarguecomplejo@gmail.com}
       AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-dondejuego-imagenes}
       AWS_REGION_STATIC: ${AWS_REGION_STATIC:-us-east-1}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-dummy-key}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-dummy-secret}
       ALLOW_DB_RESET: "false"
-      APP_SEED_DEMO_DATA: ${APP_SEED_DEMO_DATA:-false}
+      APP_SEED_DEMO_DATA: ${APP_SEED_DEMO_DATA:-true}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-smtp.resend.com}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-resend}
+      WHATSAPP_BOT_ENABLED: ${WHATSAPP_BOT_ENABLED:-false}
+      WHATSAPP_BOT_API_URL: ${WHATSAPP_BOT_API_URL:-http://evolution-api:8080}
+      WHATSAPP_BOT_API_KEY: ${WHATSAPP_BOT_API_KEY:-}
+      WHATSAPP_BOT_INSTANCE: ${WHATSAPP_BOT_INSTANCE:-dondejuego}
+      WHATSAPP_BOT_WEBHOOK_SECRET: ${WHATSAPP_BOT_WEBHOOK_SECRET:-}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -61,6 +69,59 @@ services:
     ports:
       - "127.0.0.1:3080:80"
 
+  evolution-redis:
+    image: redis:7-alpine
+    container_name: dondejuego_wsp_redis
+    restart: always
+    profiles: ["whatsapp"]
+    volumes:
+      - evolution_redis_data:/data
+
+  evolution-db:
+    image: postgres:16-alpine
+    container_name: dondejuego_wsp_db
+    restart: always
+    profiles: ["whatsapp"]
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD:-dondejuego_evolution_2026}
+    volumes:
+      - evolution_db_data:/var/lib/postgresql/data
+
+  evolution-api:
+    image: atendai/evolution-api:v2.1.1
+    container_name: evolution-api
+    restart: always
+    profiles: ["whatsapp"]
+    depends_on:
+      - evolution-redis
+      - evolution-db
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      SERVER_URL: ${BACKEND_URL:-https://dondejuego.tech}
+      DOCKER_ENV: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${EVOLUTION_DB_PASSWORD:-dondejuego_evolution_2026}@evolution-db:5432/evolution
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      DATABASE_SAVE_DATA_MESSAGES: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://evolution-redis:6379/6
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_REDIS_SAVE_INSTANCES: "false"
+      AUTHENTICATION_TYPE: apikey
+      AUTHENTICATION_API_KEY: ${WHATSAPP_BOT_API_KEY:-dondejuego-wsp-key-2026}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "true"
+      WEBHOOK_GLOBAL_ENABLED: "false"
+    volumes:
+      - evolution_instances:/evolution/instances
+
 volumes:
   postgres_data:
   backend_uploads:
+  evolution_instances:
+  evolution_redis_data:
+  evolution_db_data:
