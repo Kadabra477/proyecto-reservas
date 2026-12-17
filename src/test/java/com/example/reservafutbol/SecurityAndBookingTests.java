@@ -852,6 +852,52 @@ class SecurityAndBookingTests {
                 .andExpect(jsonPath("$.replyPreview", containsString("El Alargue")))
                 .andExpect(jsonPath("$.replyPreview", containsString("el-alargue")));
 
+        // Saludo "hola" muestra menú completo con opciones 1 a 6
+        String holaPayload = objectMapper.writeValueAsString(Map.of(
+                "event", "messages.upsert",
+                "data", Map.of(
+                        "pushName", "Hernan",
+                        "key", Map.of("remoteJid", "5492634200763@s.whatsapp.net", "fromMe", false),
+                        "message", Map.of("conversation", "hola")
+                )
+        ));
+        mockMvc.perform(post("/api/whatsapp/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(holaPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.replyPreview", containsString("PRECIOS")))
+                .andExpect(jsonPath("$.replyPreview", containsString("UBICACIÓN")));
+
+        // Comando "precios" devuelve tarifas, seña y alias
+        String preciosPayload = objectMapper.writeValueAsString(Map.of(
+                "event", "messages.upsert",
+                "data", Map.of(
+                        "pushName", "Hernan",
+                        "key", Map.of("remoteJid", "5492634200763@s.whatsapp.net", "fromMe", false),
+                        "message", Map.of("conversation", "cuanto sale y cual es el alias?")
+                )
+        ));
+        mockMvc.perform(post("/api/whatsapp/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(preciosPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.replyPreview", containsString("Tarifas")))
+                .andExpect(jsonPath("$.replyPreview", containsString("26.000")));
+
+        // Simulador autenticado solo para dueño/admin
+        mockMvc.perform(post("/api/whatsapp/simular")
+                        .header("Authorization", "Bearer " + jugadorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mensaje\":\"ubicacion\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/whatsapp/simular")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mensaje\":\"ubicacion\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply", containsString("Google Maps")));
+
         // Ignorar mensajes de grupos
         String groupPayload = objectMapper.writeValueAsString(Map.of(
                 "event", "messages.upsert",

@@ -1,10 +1,14 @@
 package com.example.reservafutbol.Servicio;
 
 import com.example.reservafutbol.Modelo.Complejo;
+import com.example.reservafutbol.Modelo.CuponDescuento;
 import com.example.reservafutbol.Modelo.ListaEsperaTurno;
 import com.example.reservafutbol.Modelo.Reserva;
+import com.example.reservafutbol.Modelo.Torneo;
 import com.example.reservafutbol.Repositorio.ComplejoRepositorio;
+import com.example.reservafutbol.Repositorio.CuponDescuentoRepositorio;
 import com.example.reservafutbol.Repositorio.ReservaRepositorio;
+import com.example.reservafutbol.Repositorio.TorneoRepositorio;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
@@ -23,6 +27,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -71,6 +76,12 @@ public class WhatsAppBotService {
 
     @Autowired
     private ReservaRepositorio reservaRepositorio;
+
+    @Autowired
+    private TorneoRepositorio torneoRepositorio;
+
+    @Autowired
+    private CuponDescuentoRepositorio cuponDescuentoRepositorio;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -255,18 +266,257 @@ public class WhatsAppBotService {
     @Transactional(readOnly = true)
     public String generarRespuestaInteractiva(String senderPhone, String pushName, String rawText) {
         String norm = normalizarTexto(rawText);
+        String cleanCmd = norm.replaceAll("[!¡?¿.,]", "").trim();
         String saludoNombre = (pushName != null && !pushName.isBlank()) ? pushName.trim().split("\\s+")[0] : "";
 
-        if (norm.contains("mis turno") || norm.contains("mis reserva") || norm.equals("reservas") || norm.equals("turnos activos")) {
+        if (cleanCmd.equals("5") || norm.contains("mis turno") || norm.contains("mis reserva")
+                || norm.equals("reservas") || norm.equals("turnos activos")
+                || norm.contains("mi reserva") || norm.contains("mi turno")) {
             return construirRespuestaMisTurnos(senderPhone, saludoNombre);
         }
 
-        boolean pideManana = norm.contains("manana");
-        LocalDate targetDate = pideManana
-                ? LocalDate.now(ARGENTINA_ZONE).plusDays(1)
-                : LocalDate.now(ARGENTINA_ZONE);
+        if (cleanCmd.equals("3") || norm.contains("precio") || norm.contains("tarifa")
+                || norm.contains("cuanto sale") || norm.contains("cuanto cuesta") || norm.contains("valor")
+                || norm.contains("sena") || norm.contains("alias") || norm.contains("cbu")
+                || norm.contains("transferencia") || norm.contains("pagar") || norm.contains("pago")
+                || norm.contains("mercadopago") || norm.contains("mercado pago") || norm.contains("efectivo")
+                || norm.contains("adicional") || norm.contains("extra") || norm.contains("cupon")) {
+            return construirRespuestaPreciosYMediosPago(saludoNombre);
+        }
 
-        return construirRespuestaDisponibilidad(targetDate, saludoNombre, pideManana);
+        if (cleanCmd.equals("4") || norm.contains("ubicacion") || norm.contains("direccion")
+                || norm.contains("donde queda") || norm.contains("donde esta") || norm.contains("como llegar")
+                || norm.contains("mapa") || norm.contains("maps") || norm.contains("servicio")
+                || norm.contains("vestuario") || norm.contains("parrilla") || norm.contains("estacionamiento")
+                || norm.contains("cantina") || norm.contains("telefono") || norm.contains("contacto")
+                || norm.contains("abre") || norm.contains("cierra") || norm.contains("techo")
+                || norm.contains("cesped")) {
+            return construirRespuestaUbicacionYServicios(saludoNombre);
+        }
+
+        if (cleanCmd.equals("6") || norm.contains("torneo") || norm.contains("copa")
+                || norm.contains("campeonato") || norm.contains("falta 1") || norm.contains("falta uno")
+                || norm.contains("jugadores") || norm.contains("lista de espera") || norm.contains("espera")
+                || norm.contains("quiz") || norm.contains("comunidad")) {
+            return construirRespuestaComunidadYTorneos(saludoNombre);
+        }
+
+        if (cleanCmd.equals("2") || norm.contains("manana")) {
+            LocalDate targetDate = LocalDate.now(ARGENTINA_ZONE).plusDays(1);
+            return construirRespuestaDisponibilidad(targetDate, saludoNombre, true);
+        }
+
+        if (cleanCmd.equals("1") || norm.contains("hoy") || norm.contains("horario")
+                || norm.contains("turno") || norm.contains("cancha") || norm.contains("libre")
+                || norm.contains("disponib") || norm.contains("reservar") || norm.contains("alquilar")
+                || norm.contains("jugar")) {
+            LocalDate targetDate = LocalDate.now(ARGENTINA_ZONE);
+            return construirRespuestaDisponibilidad(targetDate, saludoNombre, false);
+        }
+
+        return construirMenuPrincipal(saludoNombre);
+    }
+
+    private String construirMenuPrincipal(String nombre) {
+        List<Complejo> activos = complejoRepositorio.findByActivoTrue();
+        StringBuilder sb = new StringBuilder();
+        sb.append("👋 *¡Hola").append(nombre.isEmpty() ? "" : " " + nombre).append("! Soy Tito, tu asistente 24/7 de DondeJuego.*\n");
+        if (!activos.isEmpty()) {
+            sb.append("🏟️ Predio activo: *").append(activos.get(0).getNombre()).append("*\n");
+        }
+        sb.append("\nElegí una opción escribiendo el *número* o la *palabra clave*:\n\n")
+                .append("1️⃣ *HOY* — Ver horarios libres de hoy\n")
+                .append("2️⃣ *MAÑANA* — Ver horarios libres de mañana\n")
+                .append("3️⃣ *PRECIOS* — Tarifas, extras, seña y Alias/CBU\n")
+                .append("4️⃣ *UBICACIÓN* — Dirección, Google Maps y servicios\n")
+                .append("5️⃣ *MIS TURNOS* — Consultar tus reservas activas\n")
+                .append("6️⃣ *TORNEOS / FALTA 1* — Torneos, lista de espera y comunidad\n\n");
+        if (!activos.isEmpty()) {
+            sb.append("🌐 *Reservá directo online:* ").append(buildClubUrl(activos.get(0))).append("\n");
+        }
+        sb.append("_Tip: También podés preguntarme directo, por ejemplo: \"cuánto sale\", \"dónde queda\" o \"horarios mañana\"._");
+        return sb.toString();
+    }
+
+    private String construirRespuestaPreciosYMediosPago(String nombre) {
+        List<Complejo> activos = complejoRepositorio.findByActivoTrue();
+        if (activos.isEmpty()) {
+            return "No hay complejos activos configurados en este momento. Consultá en " + frontendUrl;
+        }
+        LocalDate hoy = LocalDate.now(ARGENTINA_ZONE);
+        StringBuilder sb = new StringBuilder();
+        sb.append("💵 *Tarifas, Adicionales y Medios de Pago*\n");
+        if (!nombre.isEmpty()) {
+            sb.append("Hola *").append(nombre).append("*, te paso el detalle actualizado:\n");
+        }
+        sb.append("\n");
+
+        int count = 0;
+        for (Complejo c : activos) {
+            if (count >= 3) break;
+            sb.append("🏟️ *").append(c.getNombre()).append("* (Turnos de ")
+                    .append(c.getDuracionTurnoMinutos() != null ? c.getDuracionTurnoMinutos() : 60).append(" min)\n");
+
+            if (c.getCanchaPrices() != null && !c.getCanchaPrices().isEmpty()) {
+                for (Map.Entry<String, Double> p : c.getCanchaPrices().entrySet()) {
+                    Integer cant = c.getCanchaCounts() != null ? c.getCanchaCounts().get(p.getKey()) : null;
+                    sb.append("• *").append(p.getKey()).append("*");
+                    if (cant != null) sb.append(" (").append(cant).append(" canchas)");
+                    sb.append(": *$").append(formatPesos(p.getValue())).append("*\n");
+                }
+            }
+            if (c.getCanchaPricesPico() != null && !c.getCanchaPricesPico().isEmpty()
+                    && c.getHoraInicioPico() != null && c.getHoraFinPico() != null) {
+                for (Map.Entry<String, Double> pp : c.getCanchaPricesPico().entrySet()) {
+                    if (pp.getValue() != null && pp.getValue() > 0) {
+                        sb.append("  ⚡ Nocturno/Pico (").append(c.getHoraInicioPico().toString().substring(0, 5))
+                                .append("-").append(c.getHoraFinPico().toString().substring(0, 5)).append("): *$")
+                                .append(formatPesos(pp.getValue())).append("*\n");
+                    }
+                }
+            }
+            if (c.getDescuentoHorarioVallePct() != null && c.getDescuentoHorarioVallePct() > 0
+                    && c.getHoraInicioValle() != null && c.getHoraFinValle() != null) {
+                sb.append("  🕒 Descuento Horario Valle (-").append(c.getDescuentoHorarioVallePct()).append("%): ")
+                        .append(c.getHoraInicioValle().toString().substring(0, 5)).append(" a ")
+                        .append(c.getHoraFinValle().toString().substring(0, 5)).append(" hs\n");
+            }
+            if (c.getAdicionalesPrecios() != null && !c.getAdicionalesPrecios().isEmpty()) {
+                sb.append("🎽 *Extras opcionales:*\n");
+                for (Map.Entry<String, Double> ex : c.getAdicionalesPrecios().entrySet()) {
+                    sb.append("  + ").append(ex.getKey()).append(": $").append(formatPesos(ex.getValue())).append("\n");
+                }
+            }
+
+            List<String> metodos = new ArrayList<>();
+            metodos.add("Mercado Pago");
+            if (Boolean.TRUE.equals(c.getPermiteTransferencia())) metodos.add("Transferencia");
+            if (Boolean.TRUE.equals(c.getPermiteEfectivo())) metodos.add("Efectivo en predio");
+            sb.append("💳 *Medios de pago:* ").append(String.join(" · ", metodos)).append("\n");
+            if (Boolean.TRUE.equals(c.getPermiteSena()) && c.getPorcentajeSena() != null) {
+                sb.append("📌 *Seña para reservar:* ").append(Math.round(c.getPorcentajeSena())).append("% online (o 100% total)\n");
+            }
+            if (Boolean.TRUE.equals(c.getPermiteTransferencia()) && c.getAliasBancario() != null && !c.getAliasBancario().isBlank()) {
+                sb.append("🏦 *Alias:* `").append(c.getAliasBancario()).append("`");
+                if (c.getBancoNombre() != null && !c.getBancoNombre().isBlank()) {
+                    sb.append(" (").append(c.getBancoNombre()).append(")");
+                }
+                sb.append("\n");
+            }
+
+            List<CuponDescuento> cupones = cuponDescuentoRepositorio.findByComplejoIdOrderByIdDesc(c.getId()).stream()
+                    .filter(cu -> Boolean.TRUE.equals(cu.getActivo())
+                            && (cu.getValidoDesde() == null || !hoy.isBefore(cu.getValidoDesde()))
+                            && (cu.getValidoHasta() == null || !hoy.isAfter(cu.getValidoHasta()))
+                            && cu.getUsosActuales() < cu.getUsosMaximos())
+                    .limit(2)
+                    .toList();
+            if (!cupones.isEmpty()) {
+                sb.append("🎟️ *Cupón disponible en web:* ");
+                for (int idx = 0; idx < cupones.size(); idx++) {
+                    CuponDescuento cu = cupones.get(idx);
+                    if (idx > 0) sb.append(" · ");
+                    sb.append("*").append(cu.getCodigo()).append("* (-").append(cu.getPorcentajeDescuento()).append("%)");
+                }
+                sb.append("\n");
+            }
+            sb.append("👉 Reservá online: ").append(buildClubUrl(c)).append("\n\n");
+            count++;
+        }
+
+        sb.append("💬 Escribí *1* (Hoy), *2* (Mañana), *4* (Ubicación) o *0* (Menú).");
+        return sb.toString();
+    }
+
+    private String construirRespuestaUbicacionYServicios(String nombre) {
+        List<Complejo> activos = complejoRepositorio.findByActivoTrue();
+        if (activos.isEmpty()) {
+            return "No hay complejos activos registrados en este momento en " + frontendUrl;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("📍 *Ubicación, Horarios y Servicios*\n");
+        if (!nombre.isEmpty()) {
+            sb.append("Hola *").append(nombre).append("*, acá tenés cómo llegar y qué ofrece el predio:\n");
+        }
+        sb.append("\n");
+
+        int count = 0;
+        for (Complejo c : activos) {
+            if (count >= 3) break;
+            sb.append("🏟️ *").append(c.getNombre()).append("*\n");
+            if (c.getUbicacion() != null && !c.getUbicacion().isBlank()) {
+                sb.append("📌 *Dirección:* ").append(c.getUbicacion()).append("\n");
+            }
+            if (c.getHorarioApertura() != null && c.getHorarioCierre() != null) {
+                sb.append("⏰ *Horario:* ").append(c.getHorarioApertura().toString().substring(0, 5))
+                        .append(" a ").append(c.getHorarioCierre().toString().substring(0, 5)).append(" hs\n");
+            }
+            if (c.getTelefono() != null && !c.getTelefono().isBlank()) {
+                sb.append("📞 *Teléfono / WhatsApp:* ").append(c.getTelefono()).append("\n");
+            }
+            if (c.getCanchaSurfaces() != null && !c.getCanchaSurfaces().isEmpty()) {
+                for (Map.Entry<String, String> sup : c.getCanchaSurfaces().entrySet()) {
+                    boolean ilum = c.getCanchaIluminacion() != null && Boolean.TRUE.equals(c.getCanchaIluminacion().get(sup.getKey()));
+                    boolean techo = c.getCanchaTecho() != null && Boolean.TRUE.equals(c.getCanchaTecho().get(sup.getKey()));
+                    sb.append("⚽ *").append(sup.getKey()).append(":* ").append(sup.getValue());
+                    if (ilum) sb.append(" · LED");
+                    if (techo) sb.append(" · Techada");
+                    sb.append("\n");
+                }
+            }
+            if (c.getServiciosIncluidos() != null && !c.getServiciosIncluidos().isEmpty()) {
+                sb.append("✨ *Instalaciones:* ").append(String.join(" · ", c.getServiciosIncluidos())).append("\n");
+            }
+            sb.append("🗺️ *Google Maps:* ").append(buildMapsUrl(c)).append("\n");
+            sb.append("🌐 *Turnos online:* ").append(buildClubUrl(c)).append("\n\n");
+            count++;
+        }
+
+        sb.append("💬 Escribí *1* (Hoy), *3* (Precios y Alias) o *0* (Menú).");
+        return sb.toString();
+    }
+
+    private String construirRespuestaComunidadYTorneos(String nombre) {
+        List<Complejo> activos = complejoRepositorio.findByActivoTrue();
+        StringBuilder sb = new StringBuilder();
+        sb.append("🏆 *Torneos, Lista de Espera y Comunidad DondeJuego*\n");
+        if (!nombre.isEmpty()) {
+            sb.append("Hola *").append(nombre).append("*, mirá todo lo que podés usar en la plataforma:\n");
+        }
+        sb.append("\n");
+
+        boolean encontroTorneo = false;
+        for (Complejo c : activos) {
+            List<Torneo> torneos = torneoRepositorio.findByComplejoIdOrderByFechaInicioDesc(c.getId()).stream()
+                    .filter(t -> t.getEstado() != null && !"FINALIZADO".equalsIgnoreCase(t.getEstado()))
+                    .limit(3)
+                    .toList();
+            if (!torneos.isEmpty()) {
+                encontroTorneo = true;
+                sb.append("🏟️ *Torneos en ").append(c.getNombre()).append(":*\n");
+                for (Torneo t : torneos) {
+                    sb.append("• *").append(t.getNombre()).append("* (").append(t.getDisciplina()).append(") · ")
+                            .append(t.getEstado()).append(" · Inicio ").append(t.getFechaInicio().format(FECHA_FMT));
+                    if (t.getPrecioInscripcion() != null && t.getPrecioInscripcion().compareTo(BigDecimal.ZERO) > 0) {
+                        sb.append(" · Inscripción $").append(formatPesos(t.getPrecioInscripcion()));
+                    }
+                    sb.append("\n");
+                }
+                sb.append("👉 Ver fixture e inscribirse: ").append(buildClubUrl(c)).append("\n\n");
+            }
+        }
+        if (!encontroTorneo) {
+            sb.append("🏆 *Torneos:* Todavía no hay torneos abiertos publicados esta semana. Consultá novedades en ")
+                    .append(!activos.isEmpty() ? buildClubUrl(activos.get(0)) : frontendUrl).append("\n\n");
+        }
+
+        sb.append("🔔 *Lista de Espera Inteligente:*\n")
+                .append("Si tu horario ya está ocupado en la web, anotate en *Lista de Espera* y Tito te avisa por acá al instante si otro grupo libera la cancha.\n\n")
+                .append("🤝 *¿Te falta 1 jugador o buscás partido?*\n")
+                .append("Entrá al portal *Me falta 1* y sumate al *Quiz Futbolero Diario*: ")
+                .append(frontendUrl).append("/app\n\n")
+                .append("💬 Escribí *1* (Horarios hoy), *3* (Precios) o *0* (Menú).");
+        return sb.toString();
     }
 
     private String construirRespuestaMisTurnos(String senderPhone, String nombre) {
@@ -286,19 +536,28 @@ public class WhatsAppBotService {
         if (activas.isEmpty()) {
             return "📋 *Tus Turnos en DondeJuego*\n\n"
                     + (nombre.isEmpty() ? "" : "Hola *" + nombre + "*, ") + "no encontramos turnos próximos asociados a este WhatsApp.\n\n"
-                    + "Escribí *HORARIOS* para ver canchas libres hoy o entrá a " + frontendUrl + "/complejos";
+                    + "Escribí *1* (Hoy), *2* (Mañana), *3* (Precios) o *0* (Menú) · Web: " + frontendUrl + "/complejos";
         }
 
         StringBuilder sb = new StringBuilder();
         sb.append("📋 *Tus próximos turnos confirmados:*\n\n");
         for (Reserva r : activas) {
             String club = r.getComplejo() != null ? r.getComplejo().getNombre() : "Complejo";
+            String cancha = r.getNombreCanchaAsignada() != null
+                    ? r.getNombreCanchaAsignada()
+                    : r.getTipoCanchaReservada();
             String fecha = r.getFechaHora().format(FECHA_HORA_FMT);
             sb.append("• *#").append(r.getId()).append("* — ").append(club)
-                    .append(" (").append(r.getTipoCanchaReservada()).append(")\n  📅 ")
-                    .append(fecha).append(" hs\n");
+                    .append(" (").append(cancha).append(")\n  📅 ")
+                    .append(fecha).append(" hs");
+            if (r.getSaldoPendiente() != null && r.getSaldoPendiente().compareTo(BigDecimal.ZERO) > 0) {
+                sb.append(" · Resta abonar $").append(formatPesos(r.getSaldoPendiente()));
+            } else {
+                sb.append(" · Pagado ✓");
+            }
+            sb.append("\n");
         }
-        sb.append("\nGestioná tus reservas en ").append(frontendUrl).append("/app");
+        sb.append("\nGestioná tus reservas en ").append(frontendUrl).append("/app · Escribí *0* para el Menú.");
         return sb.toString();
     }
 
@@ -328,24 +587,46 @@ public class WhatsAppBotService {
                 int totalCanchas = entry.getValue() != null ? entry.getValue() : 0;
                 if (totalCanchas <= 0) continue;
 
+                Double precioBase = complejo.getCanchaPrices() != null ? complejo.getCanchaPrices().get(tipoCancha) : null;
                 List<String> libresTexto = listarHorariosLibresTexto(complejo, tipoCancha, totalCanchas, fecha, hoyArg, horaActual);
-                sb.append("⚽ _").append(tipoCancha).append(":_ ");
+                sb.append("⚽ _").append(tipoCancha);
+                if (precioBase != null && precioBase > 0) {
+                    sb.append(" ($").append(formatPesos(precioBase)).append(")");
+                }
+                sb.append(":_ ");
                 if (libresTexto.isEmpty()) {
                     sb.append("Sin cupos libres restantes.\n");
                 } else {
-                    sb.append(String.join(" · ", libresTexto.subList(0, Math.min(6, libresTexto.size()))));
-                    if (libresTexto.size() > 6) sb.append(" *(+" + (libresTexto.size() - 6) + " más)*");
+                    sb.append(String.join(" · ", libresTexto.subList(0, Math.min(8, libresTexto.size()))));
+                    if (libresTexto.size() > 8) sb.append(" *(+" + (libresTexto.size() - 8) + " más)*");
                     sb.append("\n");
                 }
             }
-            sb.append("👉 Reservá online: ").append(buildClubUrl(complejo)).append("\n\n");
+            sb.append("👉 Reservá online al instante: ").append(buildClubUrl(complejo)).append("\n\n");
             complejosMostrados++;
         }
 
         sb.append("💬 Comandos rápidos:\n")
-                .append("• Escribí *MAÑANA* para ver turnos de mañana\n")
-                .append("• Escribí *MIS TURNOS* para consultar tus reservas");
+                .append("• *2* o *MAÑANA* — Turnos de mañana\n")
+                .append("• *3* o *PRECIOS* — Tarifas, extras y Alias/CBU\n")
+                .append("• *4* o *UBICACIÓN* — Dirección, Google Maps y servicios\n")
+                .append("• *5* o *MIS TURNOS* · *0* — Menú completo");
         return sb.toString();
+    }
+
+    private String formatPesos(Number amount) {
+        if (amount == null) return "0";
+        NumberFormat nf = NumberFormat.getIntegerInstance(Locale.forLanguageTag("es-AR"));
+        return nf.format(Math.round(amount.doubleValue()));
+    }
+
+    private String buildMapsUrl(Complejo c) {
+        if (c == null) return "https://maps.google.com";
+        if (c.getGoogleMapsUrl() != null && !c.getGoogleMapsUrl().isBlank()) {
+            return c.getGoogleMapsUrl().trim();
+        }
+        String query = (c.getNombre() != null ? c.getNombre() : "") + " " + (c.getUbicacion() != null ? c.getUbicacion() : "");
+        return "https://www.google.com/maps/search/?api=1&query=" + URLEncoder.encode(query.trim(), StandardCharsets.UTF_8);
     }
 
     private List<String> listarHorariosLibresTexto(Complejo complejo, String tipoCancha, int totalCanchas,

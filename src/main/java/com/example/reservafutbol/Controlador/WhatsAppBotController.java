@@ -117,4 +117,14 @@ public class WhatsAppBotController {
             return ResponseEntity.badRequest().body(Map.of("sent", false, "message", e.getMessage()));
         }
     }
+
+    @PostMapping("/simular")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPLEX_OWNER')")
+    public ResponseEntity<Map<String, String>> simularRespuestaBot(@RequestBody(required = false) Map<String, String> body) {
+        String mensaje = (body != null && body.get("mensaje") != null) ? body.get("mensaje") : "hola";
+        String telefono = (body != null && body.get("telefono") != null) ? body.get("telefono") : "2634200763";
+        String nombre = (body != null && body.get("nombre") != null) ? body.get("nombre") : "Demo";
+        String reply = whatsAppBotService.generarRespuestaInteractiva(telefono, nombre, mensaje);
+        return ResponseEntity.ok(Map.of("prompt", mensaje, "reply", reply));
+    }
 }
